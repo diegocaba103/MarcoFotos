@@ -9,6 +9,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.PackageManager;
+import android.graphics.drawable.GradientDrawable;
 import android.net.ConnectivityManager;
 import android.net.NetworkInfo;
 import android.os.BatteryManager;
@@ -63,7 +64,17 @@ public class MainActivity extends Activity {
     // Tiempo
     private TextView cityView, updatedView, tempView, descView, maxMinView;
     private WeatherIconView weatherIconView;
-    private LinearLayout hourlyContainer;
+    private View weatherCard;
+    private WeatherChartView weatherChart;
+    private int cardGradientKey = -1;
+    // Reloj a pantalla completa
+    private View clockFull, clockFullContent;
+    private TextClock bigClock;
+    private TextView bigDate, bigNow;
+    private WeatherIconView bigNowIcon;
+    private LinearLayout bigHourly;
+    // Animación de temporada
+    private SeasonView seasonView;
     // Fotos
     private View photoCard, photoInfo, photoScrim;
     private ImageView photoA, photoB;
@@ -99,7 +110,7 @@ public class MainActivity extends Activity {
                 return;
             }
             // Con la pantalla negra nocturna no se cargan fotos (ahorra trabajo a la tablet)
-            if (nightOverlay.getVisibility() != View.VISIBLE) showNextPhoto();
+            if (nightOverlay.getVisibility() != View.VISIBLE && clockFull.getVisibility() != View.VISIBLE) showNextPhoto();
             handler.postDelayed(this, settings.photoIntervalMs());
         }
     };
@@ -164,7 +175,17 @@ public class MainActivity extends Activity {
         descView = (TextView) findViewById(R.id.desc);
         maxMinView = (TextView) findViewById(R.id.maxMin);
         weatherIconView = (WeatherIconView) findViewById(R.id.weatherIcon);
-        hourlyContainer = (LinearLayout) findViewById(R.id.hourly);
+        weatherCard = findViewById(R.id.weatherCard);
+        weatherChart = (WeatherChartView) findViewById(R.id.weatherChart);
+        clockFull = findViewById(R.id.clockFull);
+        clockFullContent = findViewById(R.id.clockFullContent);
+        bigClock = (TextClock) findViewById(R.id.bigClock);
+        bigDate = (TextView) findViewById(R.id.bigDate);
+        bigNow = (TextView) findViewById(R.id.bigNow);
+        bigNowIcon = (WeatherIconView) findViewById(R.id.bigNowIcon);
+        bigHourly = (LinearLayout) findViewById(R.id.bigHourly);
+        seasonView = (SeasonView) findViewById(R.id.seasonView);
+        Fonts.apply(findViewById(android.R.id.content));
         photoCard = findViewById(R.id.photoCard);
         photoInfo = findViewById(R.id.photoInfo);
         photoScrim = findViewById(R.id.photoScrim);
@@ -202,6 +223,9 @@ public class MainActivity extends Activity {
         });
 
         clockCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> handler.post(this::fitClock));
+        clockFull.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> handler.post(this::fitBigClock));
+        // Tocar el reloj lo pone a pantalla completa (se sale con el botón Atrás)
+        clockCard.setOnClickListener(v -> enterClock());
 
         onMinute();
         requestMissingPermissions();
@@ -232,6 +256,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(weatherTick);
         handler.post(photoTick);
         handler.post(weatherTick);
+        // La primera animación de temporada sale a los pocos segundos de abrir el marco
+        handler.removeCallbacks(seasonTick);
+        handler.postDelayed(seasonTick, 8_000);
     }
 
     @Override
@@ -239,6 +266,8 @@ public class MainActivity extends Activity {
         super.onPause();
         handler.removeCallbacks(photoTick);
         handler.removeCallbacks(weatherTick);
+        handler.removeCallbacks(seasonTick);
+        seasonView.stop();
         if (receiversRegistered) {
             unregisterReceiver(minuteReceiver);
             unregisterReceiver(connectivityReceiver);
@@ -263,8 +292,9 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // Atrás solo sirve para salir de la pantalla completa; en el inicio no hace nada.
-        if (fullscreen) exitFullscreen();
+        // Atrás solo sirve para salir de las pantallas completas; en el inicio no hace nada.
+        if (clockFull.getVisibility() == View.VISIBLE) exitClock();
+        else if (fullscreen) exitFullscreen();
     }
 
     // ───────────────────────── Permisos ─────────────────────────
@@ -300,6 +330,7 @@ public class MainActivity extends Activity {
         Date now = new Date();
         String date = new SimpleDateFormat("EEEE, d 'de' MMMM", ES).format(now);
         dateView.setText(capitalize(date));
+        bigDate.setText(capitalize(date));
 
         int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
         greetingView.setText(h >= 6 && h < 13 ? "Buenos días" : (h >= 13 && h < 21 ? "Buenas tardes" : "Buenas noches"));
@@ -315,7 +346,7 @@ public class MainActivity extends Activity {
         int availH = clockCard.getHeight() - clockCard.getPaddingTop() - clockCard.getPaddingBottom()
                 - greetingView.getHeight() - dateView.getHeight();
         if (availW <= 0 || availH <= 0) return;
-        float size = Math.min(availH / 1.15f, availW / 2.6f);
+        float size = Math.min(availH / 1.25f, availW / 3.0f);
         if (Math.abs(clockView.getTextSize() - size) > 2f) {
             clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
         }
@@ -387,29 +418,37 @@ public class MainActivity extends Activity {
     private void renderWeather() {
         long now = System.currentTimeMillis();
         WeatherRepository.Snapshot s = weather.snapshot(now);
-        cityView.setText(s.city != null ? s.city : "Buscando ubicación…");
+        String city = s.city != null ? s.city : "Buscando ubicación…";
+        cityView.setText(city);
 
         if (!s.valid) {
             boolean online = WeatherRepository.isOnline(this);
             tempView.setText("--°");
-            descView.setText(online ? "Cargando el tiempo…" : "Sin datos del tiempo");
-            maxMinView.setText(online ? "" : "Se actualizará al conectar el wifi");
+            descView.setText(online ? "Cargando…" : "Sin datos");
+            maxMinView.setText(online ? "" : "Se actualizará con wifi");
             weatherIconView.setIcon(WeatherIconView.CLOUDY, true);
             topIconView.setIcon(WeatherIconView.CLOUDY, true);
             topTempView.setText("--°");
             updatedView.setText("");
-            hourlyContainer.removeAllViews();
+            weatherChart.setPoints(null);
+            setCardGradient(WeatherIconView.CLOUDY, true);
+            bigNowIcon.setIcon(WeatherIconView.CLOUDY, true);
+            bigNow.setText(city + "  ·  " + (online ? "cargando el tiempo…" : "sin datos del tiempo"));
+            bigHourly.removeAllViews();
             return;
         }
 
         String temp = deg(s.temp);
+        String desc = Wmo.description(s.code, s.isDay);
+        String maxMin = Double.isNaN(s.max) ? "" : "Máx. " + deg(s.max) + " · Mín. " + deg(s.min);
+        int icon = Wmo.icon(s.code);
         tempView.setText(temp);
         topTempView.setText(temp);
-        descView.setText(Wmo.description(s.code, s.isDay));
-        maxMinView.setText(Double.isNaN(s.max) ? "" : "Máx. " + deg(s.max) + "   Mín. " + deg(s.min));
-        int icon = Wmo.icon(s.code);
+        descView.setText(desc);
+        maxMinView.setText(maxMin);
         weatherIconView.setIcon(icon, s.isDay);
         topIconView.setIcon(icon, s.isDay);
+        setCardGradient(icon, s.isDay);
 
         if (now - s.fetchedAt > 60 * 60_000L) {
             boolean sameDay = new SimpleDateFormat("yyyyMMdd", ES).format(new Date(now))
@@ -420,28 +459,63 @@ public class MainActivity extends Activity {
             updatedView.setText("");
         }
 
-        hourlyContainer.removeAllViews();
-        SimpleDateFormat hourFmt = new SimpleDateFormat("HH:mm", ES);
+        // Gráfica: ahora + las próximas horas
+        List<WeatherChartView.Point> pts = new ArrayList<>();
+        pts.add(new WeatherChartView.Point("Ahora", s.temp, icon, s.isDay, s.rainNow));
         for (WeatherRepository.Hour h : s.hours) {
+            pts.add(new WeatherChartView.Point(WeatherChartView.hourLabel(h.time), h.temp, Wmo.icon(h.code), h.isDay, h.rain));
+        }
+        weatherChart.setPoints(pts);
+
+        // Reloj a pantalla completa: línea de ahora y tira de horas (cada 2 horas, sin fondos)
+        bigNowIcon.setIcon(icon, s.isDay);
+        bigNow.setText(city + "  ·  " + temp + " " + desc + (maxMin.isEmpty() ? "" : "  ·  " + maxMin));
+        bigHourly.removeAllViews();
+        for (int i = 0; i < pts.size(); i += 2) {
+            WeatherChartView.Point p = pts.get(i);
             LinearLayout col = new LinearLayout(this);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.CENTER_HORIZONTAL);
-            col.setLayoutParams(new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(70), LinearLayout.LayoutParams.WRAP_CONTENT);
+            clp.leftMargin = dp(10);
+            clp.rightMargin = dp(10);
 
-            col.addView(text(hourFmt.format(h.time), 13, 0xD9FFFFFF));
+            TextView t = text(p.label, 15, 0x73FFFFFF);
+            col.addView(t);
             WeatherIconView iv = new WeatherIconView(this);
-            iv.setIcon(Wmo.icon(h.code), h.isDay);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
-            ilp.topMargin = dp(4);
-            ilp.bottomMargin = dp(2);
+            iv.setIcon(p.icon, p.day);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            ilp.topMargin = dp(8);
+            ilp.bottomMargin = dp(8);
             col.addView(iv, ilp);
-            col.addView(text(deg(h.temp), 15, 0xFFFFFFFF));
-            hourlyContainer.addView(col);
+            col.addView(text(deg(p.temp), 16, 0x59FFFFFF));
+            bigHourly.addView(col, clp);
         }
+    }
+
+    /** Color de la tarjeta del tiempo según el cielo y si es de día o de noche. */
+    private void setCardGradient(int icon, boolean day) {
+        int key = icon * 2 + (day ? 1 : 0);
+        if (key == cardGradientKey) return;
+        cardGradientKey = key;
+        int top, bottom;
+        if (icon == WeatherIconView.RAIN || icon == WeatherIconView.STORM) {
+            top = day ? 0xFF5B6B7E : 0xFF323C4A; bottom = day ? 0xFF2F3A48 : 0xFF161C25;
+        } else if (icon == WeatherIconView.CLOUDY || icon == WeatherIconView.FOG) {
+            top = day ? 0xFF7487A0 : 0xFF3A4556; bottom = day ? 0xFF46566B : 0xFF1C232E;
+        } else if (icon == WeatherIconView.SNOW) {
+            top = day ? 0xFF8EA6C2 : 0xFF46566E; bottom = day ? 0xFF5A7394 : 0xFF222C3B;
+        } else { // despejado o poco nuboso
+            top = day ? 0xFF3A8DEB : 0xFF24365C; bottom = day ? 0xFF16469A : 0xFF0D1730;
+        }
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{top, bottom});
+        g.setCornerRadius(dp(26));
+        weatherCard.setBackground(g);
     }
 
     private TextView text(String s, int sp, int color) {
         TextView t = new TextView(this);
+        Fonts.set(t, Fonts.REGULAR);
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
@@ -502,6 +576,7 @@ public class MainActivity extends Activity {
     private void enterFullscreen() {
         if (currentPhoto == null || fullscreen) return;
         fullscreen = true;
+        seasonView.stop(); // la animación no sale sobre la foto a pantalla completa
         fullFrontIsA = true;
         fullA.animate().cancel();
         fullB.animate().cancel();
@@ -602,6 +677,51 @@ public class MainActivity extends Activity {
         photoInfo.animate().cancel();
         photoInfo.setAlpha(0f);
         photoInfo.animate().alpha(1f).setStartDelay(Config.FADE_MS / 2).setDuration(Config.FADE_MS).start();
+    }
+
+    // ───────────────────────── Reloj a pantalla completa ─────────────────────────
+
+    private void enterClock() {
+        if (clockFull.getVisibility() == View.VISIBLE) return;
+        renderWeather();
+        clockFull.setAlpha(0f);
+        clockFull.setVisibility(View.VISIBLE);
+        clockFull.animate().cancel();
+        clockFull.animate().alpha(1f).setDuration(350).start();
+    }
+
+    private void exitClock() {
+        clockFull.animate().cancel();
+        clockFull.animate().alpha(0f).setDuration(300).withEndAction(() -> clockFull.setVisibility(View.GONE)).start();
+        handler.removeCallbacks(photoTick);
+        handler.post(photoTick);
+    }
+
+    /** La hora grande ocupa todo lo que permite la pantalla. */
+    private void fitBigClock() {
+        int w = clockFull.getWidth(), h = clockFull.getHeight();
+        if (w <= 0 || h <= 0) return;
+        float size = Math.min(h * 0.34f, w / 3.4f);
+        if (Math.abs(bigClock.getTextSize() - size) > 2f) bigClock.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+    }
+
+    // ───────────────────────── Animación de temporada ─────────────────────────
+
+    private final Runnable seasonTick = new Runnable() {
+        @Override
+        public void run() {
+            maybeStartSeason();
+            handler.postDelayed(this, Config.SEASON_EVERY_MS);
+        }
+    };
+
+    private void maybeStartSeason() {
+        if (!settings.seasonFx() || fullscreen || seasonView.isRunning()) return;
+        int hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        boolean night = settings.nightMode() != FrameSettings.NIGHT_OFF && settings.isNightHour(hour)
+                && System.currentTimeMillis() >= nightWakeUntil;
+        if (night) return; // de noche no
+        seasonView.start();
     }
 
     // ───────────────────────── Transiciones ─────────────────────────

@@ -37,6 +37,7 @@ public class AppsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_apps);
+        Fonts.apply(findViewById(android.R.id.content));
         grid = (GridView) findViewById(R.id.grid);
 
         findViewById(R.id.btnBack).setOnClickListener(v -> finish());
@@ -120,7 +121,9 @@ public class AppsActivity extends Activity {
                     : LayoutInflater.from(AppsActivity.this).inflate(R.layout.item_app, parent, false);
             AppEntry a = apps.get(position);
             ((ImageView) v.findViewById(R.id.icon)).setImageDrawable(a.icon);
-            ((TextView) v.findViewById(R.id.label)).setText(a.label);
+            TextView label = (TextView) v.findViewById(R.id.label);
+            label.setText(a.label);
+            Fonts.set(label, Fonts.REGULAR);
             return v;
         }
     }

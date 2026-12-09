@@ -26,10 +26,13 @@ public final class Config {
     public static final long WEATHER_REFRESH_MS = 30 * 60_000;
 
     /** Número de horas de previsión que se muestran. */
-    public static final int HOURLY_COUNT = 4;
+    public static final int HOURLY_COUNT = 12;
 
     /** Brillo nocturno (0.01 = mínimo, 1.0 = máximo). */
     public static final float NIGHT_BRIGHTNESS = 0.03f;
+
+    /** Cada cuánto sale la animación de temporada (nieve, hojas, flores, sol). */
+    public static final long SEASON_EVERY_MS = 15 * 60_000;
 
     /** Al tocar la pantalla negra nocturna, cuánto tiempo se vuelve a ver el marco. */
     public static final long NIGHT_WAKE_MS = 2 * 60_000;

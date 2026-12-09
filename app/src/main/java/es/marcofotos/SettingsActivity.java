@@ -2,7 +2,6 @@ package es.marcofotos;
 
 import android.app.Activity;
 import android.content.Intent;
-import android.graphics.Typeface;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -66,6 +65,9 @@ public class SettingsActivity extends Activity {
                 new String[]{"Fundido", "Deslizar", "Zoom", "Al azar"});
         choice("Zoom lento sobre la foto", FrameSettings.KEN_BURNS, new int[]{1, 0}, new String[]{"Sí", "No"});
 
+        choice("Animación de temporada (cada 15 min)", FrameSettings.SEASON_FX, new int[]{1, 0}, new String[]{"Sí", "No"});
+        note("Nieve en invierno y Navidad, pétalos en primavera, rayos de sol en verano y hojas en otoño.");
+
         section("Pantalla completa (al tocar la foto)");
         choice("Ajuste de la foto", FrameSettings.FULL_CROP, new int[]{0, 1},
                 new String[]{"Foto entera", "Llenar pantalla"});
@@ -90,6 +92,7 @@ public class SettingsActivity extends Activity {
         button("Ajustes de Android", new Intent(android.provider.Settings.ACTION_SETTINGS));
         button("Cambiar de launcher", new Intent(android.provider.Settings.ACTION_HOME_SETTINGS));
 
+        Fonts.apply(scroll);
         setContentView(scroll);
     }
 
@@ -192,7 +195,7 @@ public class SettingsActivity extends Activity {
         t.setText(s);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         t.setTextColor(color);
-        if (medium) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        if (medium) t.setTag("medium");
         return t;
     }
 

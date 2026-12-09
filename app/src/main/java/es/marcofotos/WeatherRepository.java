@@ -41,12 +41,15 @@ public class WeatherRepository {
         public final double temp;
         public final int code;
         public final boolean isDay;
+        /** Probabilidad de lluvia en %, o -1 si no se sabe. */
+        public final int rain;
 
-        Hour(Date time, double temp, int code, boolean isDay) {
+        Hour(Date time, double temp, int code, boolean isDay, int rain) {
             this.time = time;
             this.temp = temp;
             this.code = code;
             this.isDay = isDay;
+            this.rain = rain;
         }
     }
 
@@ -56,6 +59,7 @@ public class WeatherRepository {
         public double temp = Double.NaN;
         public int code = 3;
         public boolean isDay = true;
+        public int rainNow = -1;
         public double max = Double.NaN, min = Double.NaN;
         public final List<Hour> hours = new ArrayList<>();
         public long fetchedAt;
@@ -122,7 +126,7 @@ public class WeatherRepository {
                 + "?latitude=" + String.format(Locale.US, "%.3f", ll[0])
                 + "&longitude=" + String.format(Locale.US, "%.3f", ll[1])
                 + "&current=temperature_2m,weather_code,is_day"
-                + "&hourly=temperature_2m,weather_code"
+                + "&hourly=temperature_2m,weather_code,precipitation_probability"
                 + "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
                 + "&timezone=auto&forecast_days=3";
 
@@ -259,6 +263,7 @@ public class WeatherRepository {
             JSONArray times = hourly.getJSONArray("time");
             JSONArray temps = hourly.getJSONArray("temperature_2m");
             JSONArray codes = hourly.getJSONArray("weather_code");
+            JSONArray rains = hourly.optJSONArray("precipitation_probability");
             JSONObject daily = o.optJSONObject("daily");
 
             int current = -1;
@@ -273,6 +278,7 @@ public class WeatherRepository {
             if (current < 0 || now - currentTime > 2 * HOUR) return s; // caché demasiado antigua
 
             s.valid = true;
+            s.rainNow = rains != null ? rains.optInt(current, -1) : -1;
             JSONObject cur = o.optJSONObject("current");
             if (cur != null && now - s.fetchedAt < 45 * 60_000L) {
                 s.temp = cur.optDouble("temperature_2m", temps.optDouble(current, Double.NaN));
@@ -298,7 +304,8 @@ public class WeatherRepository {
 
             for (int i = current + 1; i < times.length() && s.hours.size() < Config.HOURLY_COUNT; i++) {
                 Date t = iso.parse(times.getString(i));
-                s.hours.add(new Hour(t, temps.optDouble(i, Double.NaN), codes.optInt(i, 3), isDay(daily, t, iso, dayFmt)));
+                s.hours.add(new Hour(t, temps.optDouble(i, Double.NaN), codes.optInt(i, 3), isDay(daily, t, iso, dayFmt),
+                        rains != null ? rains.optInt(i, -1) : -1));
             }
         } catch (Exception e) {
             s.valid = false;

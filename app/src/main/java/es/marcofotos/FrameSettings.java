@@ -18,6 +18,7 @@ public final class FrameSettings {
     public static final String NIGHT_START = "nightStart";
     public static final String NIGHT_END = "nightEnd";
     public static final String WIFI_UPLOAD = "wifiUpload";
+    public static final String SEASON_FX = "seasonFx";
 
     private final SharedPreferences p;
 
@@ -44,6 +45,7 @@ public final class FrameSettings {
             case NIGHT_START: return 23;
             case NIGHT_END: return 7;
             case WIFI_UPLOAD: return 1;
+            case SEASON_FX: return 1;
             default: return 0;
         }
     }
@@ -55,6 +57,7 @@ public final class FrameSettings {
     public boolean dualPortrait() { return get(DUAL) == 1; }
     public int nightMode() { return get(NIGHT_MODE); }
     public boolean wifiUpload() { return get(WIFI_UPLOAD) == 1; }
+    public boolean seasonFx() { return get(SEASON_FX) == 1; }
 
     public boolean isNightHour(int hour) {
         int s = get(NIGHT_START), e = get(NIGHT_END);
