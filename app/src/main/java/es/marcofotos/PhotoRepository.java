@@ -3,7 +3,11 @@ package es.marcofotos;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.media.ExifInterface;
 import android.os.Environment;
 
@@ -27,18 +31,32 @@ public class PhotoRepository {
 
     public static class Photo {
         public final Bitmap bitmap;
+        public final File file;
+        public final Date date;
         public final String title;
         public final String caption;
         /** Fecha corta para la pantalla completa: "1 diciembre 2026". */
         public final String shortDate;
+        /** La foto es vertical. */
+        public final boolean portrait;
+        /** Son dos fotos verticales juntas en una sola imagen. */
+        public final boolean dual;
 
-        Photo(Bitmap bitmap, String title, String caption, String shortDate) {
+        Photo(Bitmap bitmap, File file, Date date, String title, String caption, String shortDate,
+              boolean portrait, boolean dual) {
             this.bitmap = bitmap;
+            this.file = file;
+            this.date = date;
             this.title = title;
             this.caption = caption;
             this.shortDate = shortDate;
+            this.portrait = portrait;
+            this.dual = dual;
         }
     }
+
+    /** Separación (en píxeles) entre las dos fotos verticales. */
+    private static final int DUAL_GAP = 6;
 
     private static final Locale ES = new Locale("es", "ES");
     private static final String[] EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"};
@@ -60,26 +78,96 @@ public class PhotoRepository {
         lastScan = 0;
     }
 
-    /** Devuelve la siguiente foto lista para mostrar, o null si no hay ninguna. Llamar en segundo plano. */
-    public synchronized Photo loadNext(int width, int height) {
+    /** Pone una foto recién recibida la primera de la cola, para que salga en el siguiente cambio. */
+    public synchronized void addNext(File f) {
+        if (queue.isEmpty()) {
+            invalidate();
+            return;
+        }
+        queue.add(Math.min(index, queue.size()), f);
+    }
+
+    /**
+     * Devuelve la siguiente foto lista para mostrar, o null si no hay ninguna. Llamar en segundo plano.
+     * Si {@code dual} es true y la foto es vertical, intenta juntarla con otra foto vertical.
+     */
+    public synchronized Photo loadNext(int width, int height, boolean dual) {
         for (int attempt = 0; attempt < 5; attempt++) {
             File f = nextFile();
             if (f == null) return null;
-
-            ExifInterface exif = null;
-            try {
-                exif = new ExifInterface(f.getAbsolutePath());
-            } catch (Exception ignored) {
+            Photo p = load(f, width, height);
+            if (p == null) continue;
+            if (dual && p.portrait && width > height) {
+                Photo pair = pairWith(p, width, height);
+                if (pair != null) return pair;
             }
-
-            Bitmap bmp = decode(f.getAbsolutePath(), width, height, rotationOf(exif));
-            if (bmp != null) {
-                Date date = dateOf(exif, f);
-                return new Photo(bmp, titleFor(f, date), captionFor(date),
-                        new SimpleDateFormat("d MMMM yyyy", ES).format(date));
-            }
+            return p;
         }
         return null;
+    }
+
+    /** Junta una foto vertical que ya se está mostrando con la siguiente vertical de la cola. */
+    public synchronized Photo pairWith(Photo first, int width, int height) {
+        int half = (width - DUAL_GAP) / 2;
+        for (int j = index; j < queue.size() && j < index + 20; j++) {
+            File f = queue.get(j);
+            if (f.equals(first.file) || !isPortraitFile(f)) continue;
+            Photo second = load(f, half, height);
+            if (second == null) continue;
+            queue.remove(j);
+
+            Bitmap out;
+            try {
+                out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            } catch (OutOfMemoryError e) {
+                return null;
+            }
+            Canvas c = new Canvas(out);
+            c.drawColor(Color.BLACK);
+            Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
+            drawCenterCrop(c, first.bitmap, new Rect(0, 0, half, height), paint);
+            drawCenterCrop(c, second.bitmap, new Rect(width - half, 0, width, height), paint);
+
+            String dates = first.shortDate + "   ·   " + second.shortDate;
+            return new Photo(out, first.file, first.date, first.title, first.caption, dates, false, true);
+        }
+        return null;
+    }
+
+    private Photo load(File f, int width, int height) {
+        ExifInterface exif = null;
+        try {
+            exif = new ExifInterface(f.getAbsolutePath());
+        } catch (Exception ignored) {
+        }
+        Bitmap bmp = decode(f.getAbsolutePath(), width, height, rotationOf(exif));
+        if (bmp == null) return null;
+        Date date = dateOf(exif, f);
+        return new Photo(bmp, f, date, titleFor(f, date), captionFor(date),
+                new SimpleDateFormat("d MMMM yyyy", ES).format(date),
+                bmp.getHeight() > bmp.getWidth(), false);
+    }
+
+    /** Mira si una foto es vertical sin cargarla entera. */
+    private static boolean isPortraitFile(File f) {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(f.getAbsolutePath(), o);
+        if (o.outWidth <= 0 || o.outHeight <= 0) return false;
+        int rotation = 0;
+        try {
+            rotation = rotationOf(new ExifInterface(f.getAbsolutePath()));
+        } catch (Exception ignored) {
+        }
+        boolean rotated = rotation == 90 || rotation == 270;
+        return rotated ? o.outWidth > o.outHeight : o.outHeight > o.outWidth;
+    }
+
+    private static void drawCenterCrop(Canvas c, Bitmap b, Rect dst, Paint paint) {
+        float scale = Math.max(dst.width() / (float) b.getWidth(), dst.height() / (float) b.getHeight());
+        int srcW = Math.round(dst.width() / scale), srcH = Math.round(dst.height() / scale);
+        int left = (b.getWidth() - srcW) / 2, top = (b.getHeight() - srcH) / 2;
+        c.drawBitmap(b, new Rect(left, top, left + srcW, top + srcH), dst, paint);
     }
 
     // ───────────────────────── Lista de ficheros ─────────────────────────

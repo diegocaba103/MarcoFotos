@@ -324,4 +324,13 @@
             android:textColor="#B3FFFFFF"
             android:textSize="12sp" />
     </FrameLayout>
+
+    <!-- ───────── Pantalla negra nocturna (tocar para ver el marco un rato) ───────── -->
+    <View
+        android:id="@+id/nightOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:clickable="true"
+        android:visibility="gone" />
 </FrameLayout>

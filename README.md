@@ -6,11 +6,14 @@ una pantalla con **la hora, la fecha, el tiempo y tus fotos**, al estilo CarPlay
 - Arranca sola al encender la tablet (es la *pantalla de inicio* del sistema).
 - **Funciona sin wifi**: las fotos están en la tablet y el tiempo muestra la última previsión guardada (hasta 3 días, avanzando hora a hora).
 - Con wifi, el tiempo se actualiza cada 30 minutos según **la ubicación de la tablet** (si no hay ubicación, la calcula por la conexión a internet).
-- Fotos con fundido y zoom lento.
+- Fotos con transiciones (fundido, deslizar, zoom o al azar) y zoom lento.
 - **Tocar la foto la pone a pantalla completa**: solo la imagen, con la fecha en pequeño abajo a la derecha ("1 diciembre 2026"). Las fotos siguen pasando. Se sale **solo con el botón Atrás**.
 - **La pantalla no se apaga nunca** mientras el marco está abierto (en el inicio y en pantalla completa), y aparece por encima del bloqueo al encender.
 - "En este día · hace N años" cuando una foto se hizo un día como hoy; las subcarpetas aparecen como álbumes.
-- Brillo bajo por la noche (de 23:00 a 7:00) y pantalla siempre encendida.
+- **Modo noche**: brillo mínimo o pantalla negra (tocando se ve el marco 2 minutos), con horario configurable.
+- **Dos fotos verticales juntas** en pantalla completa, en vez de bandas negras.
+- **Subir fotos por wifi** desde el móvil o el ordenador: abre en el navegador la dirección que aparece en Ajustes (p. ej. `http://192.168.1.20:8080`). Se guardan en `MarcoFotos/Subidas` y salen en el siguiente cambio de foto.
+- **Pantalla de ajustes** en la propia tablet (botón de arriba a la izquierda con las barras).
 - Botón de **apps** (arriba a la izquierda) para abrir otras aplicaciones, ir a Ajustes o cambiar de launcher.
 - Sin librerías externas ni claves de API (el tiempo viene de Open-Meteo, que es gratuito).
 
@@ -65,19 +68,10 @@ El botón de encendido físico sí apaga la pantalla (eso no lo puede impedir un
 
 ## 5. Personalizar
 
-Todo está en `app/src/main/java/es/marcofotos/Config.java` (cambia y vuelve a compilar):
+Desde la tablet: botón de **ajustes** (arriba a la izquierda, el segundo) → tiempo por foto, transición, zoom lento,
+pantalla completa, dos fotos verticales, modo noche y horario, subida por wifi.
 
-| Ajuste | Por defecto |
-|---|---|
-| `PHOTO_FOLDER` | `MarcoFotos` |
-| `PHOTO_INTERVAL_MS` | 20 segundos por foto |
-| `FULLSCREEN_CROP` | `false`: foto entera con bandas negras · `true`: llena la pantalla recortando bordes |
-| `KEN_BURNS` | zoom lento activado (desactívalo si la tablet va lenta) |
-| `WEATHER_REFRESH_MS` | 30 minutos |
-| `HOURLY_COUNT` | 4 horas de previsión |
-| `NIGHT_DIM`, `NIGHT_START_HOUR`, `NIGHT_END_HOUR`, `NIGHT_BRIGHTNESS` | brillo mínimo de 23:00 a 7:00 |
-
-Colores y diseño: `app/src/main/res/drawable/` (fondos y tarjetas) y `res/layout/activity_main.xml`.
+Valores fijos (carpeta, puerto, brillo nocturno…): `app/src/main/java/es/marcofotos/Config.java`.
 
 ## Problemas frecuentes
 
@@ -86,3 +80,5 @@ Colores y diseño: `app/src/main/res/drawable/` (fondos y tarjetas) y `res/layou
 - **El tiempo no sale**: necesita wifi la primera vez. Si sale la ciudad equivocada, activa la ubicación de la tablet;
   sin ella, la ciudad se deduce de la conexión a internet y puede ser la de tu operador.
 - **Android 5/6 y HTTPS**: algunas tablets antiguas no reconocen certificados modernos; la app lo detecta y usa HTTP para el tiempo.
+- **No puedo abrir la página de subir fotos**: el móvil/PC tiene que estar en el mismo wifi que la tablet y el marco tiene que estar en pantalla.
+  Desde iPhone, las fotos se envían como JPG automáticamente.
