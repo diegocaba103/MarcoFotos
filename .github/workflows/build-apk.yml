@@ -16,7 +16,9 @@ jobs:
       - name: Descargar tipografías festivas (Google Fonts, licencia OFL)
         run: |
           cd app/src/main/assets/fonts
-          curl -fsSL -o MountainsofChristmas-Bold.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/mountainsofchristmas/MountainsofChristmas-Bold.ttf || echo "Sin Mountains of Christmas"
+          URL=$(curl -fsSL https://api.github.com/repos/google/fonts/contents/ofl/mountainsofchristmas | grep -o '"download_url": *"[^"]*Bold[^"]*\.ttf"' | head -1 | sed 's/.*"\(http[^"]*\)"/\1/')
+          echo "Mountains of Christmas: $URL"
+          [ -n "$URL" ] && curl -fsSL -o MountainsofChristmas-Bold.ttf "$URL" || echo "Sin Mountains of Christmas"
           curl -fsSL -o Pacifico-Regular.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/pacifico/Pacifico-Regular.ttf || echo "Sin Pacifico"
           ls -la
       - name: Compilar
