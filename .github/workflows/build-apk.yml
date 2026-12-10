@@ -13,6 +13,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Descargar tipografías festivas (Google Fonts, licencia OFL)
+        run: |
+          cd app/src/main/assets/fonts
+          curl -fsSL -o MountainsofChristmas-Bold.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/mountainsofchristmas/MountainsofChristmas-Bold.ttf || echo "Sin Mountains of Christmas"
+          curl -fsSL -o Pacifico-Regular.ttf https://raw.githubusercontent.com/google/fonts/main/ofl/pacifico/Pacifico-Regular.ttf || echo "Sin Pacifico"
+          ls -la
       - name: Compilar
         run: |
           chmod +x gradlew

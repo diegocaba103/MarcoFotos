@@ -81,6 +81,12 @@ public class SettingsActivity extends Activity {
             finish();
         });
 
+        section("Reloj");
+        int[] styles = new int[ClockFaces.COUNT];
+        for (int i = 0; i < styles.length; i++) styles[i] = i;
+        choice("Modelo de reloj", FrameSettings.CLOCK_STYLE, styles, ClockFaces.NAMES);
+        note("En el reloj a pantalla completa también se cambia deslizando arriba o abajo, o tocando la pantalla.");
+
         section("El tiempo");
         choice("Cambiar de ubicación cada", FrameSettings.WEATHER_ROTATE, new int[]{5, 15, 0},
                 new String[]{"5 minutos", "15 minutos", "No cambiar"});
@@ -114,8 +120,8 @@ public class SettingsActivity extends Activity {
         section("Gestos");
         note("←  Deslizar hacia la izquierda: pantalla siguiente (Inicio → Reloj → Foto → Tiempo)\n"
                 + "→  Deslizar hacia la derecha: pantalla anterior (en Ajustes y Apps, salir)\n"
-                + "↑  Deslizar hacia arriba: foto siguiente\n"
-                + "↓  Deslizar hacia abajo: foto anterior");
+                + "↑  Deslizar hacia arriba: foto siguiente (en el reloj: otro modelo de reloj)\n"
+                + "↓  Deslizar hacia abajo: foto anterior (en el reloj: modelo anterior)");
 
         section("Sistema");
         button("Ajustes de Android", new Intent(android.provider.Settings.ACTION_SETTINGS));

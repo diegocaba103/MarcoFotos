@@ -20,6 +20,7 @@ public final class FrameSettings {
     public static final String WIFI_UPLOAD = "wifiUpload";
     public static final String SEASON_FX = "seasonFx";
     public static final String WEATHER_ROTATE = "weatherRotate";
+    public static final String CLOCK_STYLE = "clockStyle";
     /** 1 = enseñar la animación de temporada al volver al marco (botón "Ver ahora"). */
     public static final String SEASON_DEMO = "seasonDemo";
 
@@ -50,6 +51,7 @@ public final class FrameSettings {
             case WIFI_UPLOAD: return 1;
             case SEASON_FX: return 1;
             case WEATHER_ROTATE: return 5;
+            case CLOCK_STYLE: return 0;
             case SEASON_DEMO: return 0;
             default: return 0;
         }

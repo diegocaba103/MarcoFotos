@@ -441,6 +441,26 @@
                 android:layout_marginTop="44dp"
                 android:orientation="horizontal" />
         </LinearLayout>
+
+        <!-- Los otros modelos de reloj se ponen aquí -->
+        <FrameLayout
+            android:id="@+id/clockFaceHost"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/clockFaceLabel"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="14dp"
+            android:alpha="0"
+            android:gravity="center"
+            android:shadowColor="#AA000000"
+            android:shadowRadius="4"
+            android:textColor="#CCFFFFFF"
+            android:textSize="14sp" />
     </FrameLayout>
 
     <!-- ───────── Animación de temporada (no recibe toques) ───────── -->

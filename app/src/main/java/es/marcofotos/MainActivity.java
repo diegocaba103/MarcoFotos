@@ -26,6 +26,7 @@ import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.LinearInterpolator;
+import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextClock;
@@ -76,6 +77,10 @@ public class MainActivity extends Activity {
     private LinearLayout bigHourly;
     // Animación de temporada
     private SeasonView seasonView;
+    // Modelos de reloj
+    private FrameLayout clockFaceHost;
+    private TextView clockFaceLabel;
+    private ClockFaces.Face clockFace;
     // Pantalla del tiempo de todas las ubicaciones
     private View weatherFull;
     private LinearLayout weatherList;
@@ -193,6 +198,10 @@ public class MainActivity extends Activity {
         bigHourly = (LinearLayout) findViewById(R.id.bigHourly);
         seasonView = (SeasonView) findViewById(R.id.seasonView);
         weatherFull = findViewById(R.id.weatherFull);
+        clockFaceHost = (FrameLayout) findViewById(R.id.clockFaceHost);
+        clockFaceLabel = (TextView) findViewById(R.id.clockFaceLabel);
+        // Tocar el reloj grande cambia de modelo
+        clockFull.setOnClickListener(v -> changeClockStyle(+1));
         weatherList = (LinearLayout) findViewById(R.id.weatherList);
         Fonts.apply(findViewById(android.R.id.content));
         photoCard = findViewById(R.id.photoCard);
@@ -267,6 +276,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(weatherTick);
         handler.post(photoTick);
         handler.post(weatherTick);
+        // Si se vuelve con el reloj grande abierto, su modelo puede haber cambiado en Ajustes
+        if (clockFull.getVisibility() == View.VISIBLE) showClockStyle(settings.get(FrameSettings.CLOCK_STYLE), false);
+
         // Botón "Ver la animación ahora" de Ajustes
         if (settings.get(FrameSettings.SEASON_DEMO) == 1) {
             settings.set(FrameSettings.SEASON_DEMO, 0);
@@ -280,6 +292,7 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(photoTick);
         handler.removeCallbacks(weatherTick);
         seasonView.stop();
+        if (clockFace != null) clockFace.onHide();
         if (receiversRegistered) {
             unregisterReceiver(minuteReceiver);
             unregisterReceiver(connectivityReceiver);
@@ -325,6 +338,7 @@ public class MainActivity extends Activity {
         if (g == Swipe.LEFT) forward();
         else if (g == Swipe.RIGHT) back();
         else if (s == SCREEN_HOME || s == SCREEN_PHOTO) stepPhoto(g == Swipe.UP);
+        else if (s == SCREEN_CLOCK) changeClockStyle(g == Swipe.UP ? +1 : -1);
         else handled = false; // en el tiempo, arriba/abajo desplaza la lista
 
         if (!handled) return super.dispatchTouchEvent(e);
@@ -425,6 +439,7 @@ public class MainActivity extends Activity {
 
         applyNightMode();
         renderWeather();
+        if (clockFace != null && clockFull.getVisibility() == View.VISIBLE) clockFace.update(cal);
         updateStatus();
     }
 
@@ -532,9 +547,7 @@ public class MainActivity extends Activity {
             updatedView.setText(dots(places.size()));
             weatherChart.setPoints(null);
             setCardGradient(WeatherIconView.CLOUDY, true);
-            bigNowIcon.setIcon(WeatherIconView.CLOUDY, true);
-            bigNow.setText(city + "  ·  " + (online ? "cargando el tiempo…" : "sin datos del tiempo"));
-            bigHourly.removeAllViews();
+            renderClockWeather(dev);
             return;
         }
 
@@ -565,10 +578,23 @@ public class MainActivity extends Activity {
         }
         weatherChart.setPoints(pts);
 
-        // Reloj a pantalla completa: línea de ahora y tira de horas (cada 2 horas, sin fondos)
-        bigNowIcon.setIcon(icon, s.isDay);
-        bigNow.setText(city + "  ·  " + temp + " " + desc + (maxMin.isEmpty() ? "" : "  ·  " + maxMin));
+        renderClockWeather(dev);
+    }
+
+    /** Reloj a pantalla completa: siempre el tiempo de donde está la tablet. */
+    private void renderClockWeather(WeatherRepository.Snapshot d) {
+        String city = d.city != null ? d.city : "Mi ubicación";
         bigHourly.removeAllViews();
+        if (!d.valid) {
+            bigNowIcon.setIcon(WeatherIconView.CLOUDY, true);
+            bigNow.setText(city + "  ·  " + (WeatherRepository.isOnline(this) ? "cargando el tiempo…" : "sin datos del tiempo"));
+            return;
+        }
+        String maxMin = Double.isNaN(d.max) ? "" : "Máx. " + deg(d.max) + " · Mín. " + deg(d.min);
+        bigNowIcon.setIcon(Wmo.icon(d.code), d.isDay);
+        bigNow.setText(city + "  ·  " + deg(d.temp) + " " + Wmo.description(d.code, d.isDay)
+                + (maxMin.isEmpty() ? "" : "  ·  " + maxMin));
+        List<WeatherChartView.Point> pts = chartPoints(d);
         for (int i = 0; i < pts.size(); i += 2) {
             WeatherChartView.Point p = pts.get(i);
             LinearLayout col = new LinearLayout(this);
@@ -905,6 +931,7 @@ public class MainActivity extends Activity {
     private void enterClock() {
         if (clockFull.getVisibility() == View.VISIBLE) return;
         renderWeather();
+        showClockStyle(settings.get(FrameSettings.CLOCK_STYLE), false);
         clockFull.setAlpha(0f);
         clockFull.setVisibility(View.VISIBLE);
         clockFull.animate().cancel();
@@ -912,10 +939,47 @@ public class MainActivity extends Activity {
     }
 
     private void exitClock() {
+        if (clockFace != null) clockFace.onHide();
         clockFull.animate().cancel();
         clockFull.animate().alpha(0f).setDuration(300).withEndAction(() -> clockFull.setVisibility(View.GONE)).start();
         handler.removeCallbacks(photoTick);
         handler.post(photoTick);
+    }
+
+    /** Pasa al modelo de reloj siguiente (+1) o anterior (-1). */
+    private void changeClockStyle(int delta) {
+        int style = (settings.get(FrameSettings.CLOCK_STYLE) + delta + ClockFaces.COUNT) % ClockFaces.COUNT;
+        settings.set(FrameSettings.CLOCK_STYLE, style);
+        showClockStyle(style, true);
+    }
+
+    private void showClockStyle(int style, boolean animate) {
+        if (clockFace != null) clockFace.onHide();
+        clockFaceHost.removeAllViews();
+        clockFace = ClockFaces.create(this, style);
+        if (clockFace == null) { // Clásico
+            clockFaceHost.setVisibility(View.GONE);
+            clockFullContent.setVisibility(View.VISIBLE);
+        } else {
+            clockFaceHost.addView(clockFace.view(), new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            clockFace.update(Calendar.getInstance());
+            clockFullContent.setVisibility(View.GONE);
+            clockFaceHost.setVisibility(View.VISIBLE);
+            clockFace.onShow();
+        }
+        if (animate) {
+            View v = clockFace == null ? clockFullContent : clockFaceHost;
+            v.setAlpha(0f);
+            v.animate().alpha(1f).setDuration(400).start();
+        }
+        // Nombre del modelo y puntitos abajo, que se desvanecen
+        StringBuilder dots = new StringBuilder();
+        for (int i = 0; i < ClockFaces.COUNT; i++) dots.append(i == style ? "●" : "○").append(i < ClockFaces.COUNT - 1 ? " " : "");
+        clockFaceLabel.setText(ClockFaces.NAMES[style] + "\n" + dots);
+        clockFaceLabel.animate().cancel();
+        clockFaceLabel.setAlpha(1f);
+        clockFaceLabel.animate().alpha(0f).setStartDelay(2500).setDuration(800).start();
     }
 
     /** La hora grande ocupa todo lo que permite la pantalla. */

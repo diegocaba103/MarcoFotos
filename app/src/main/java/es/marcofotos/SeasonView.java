@@ -47,6 +47,8 @@ public class SeasonView extends View {
     private long lastFrame;
     private float emitAcc;
     private boolean running;
+    /** Sin fin (para el reloj de temporada). */
+    private boolean loop;
 
     public SeasonView(Context c) { super(c); init(); }
     public SeasonView(Context c, AttributeSet a) { super(c, a); init(); }
@@ -74,8 +76,18 @@ public class SeasonView extends View {
     }
 
     public void start() {
+        startInternal(currentSeason(), false);
+    }
+
+    /** Animación continua con la estación indicada (para el reloj de temporada). */
+    public void startLoop(int season) {
+        startInternal(season, true);
+    }
+
+    private void startInternal(int s, boolean forever) {
         if (getWidth() == 0) return;
-        season = currentSeason();
+        season = s;
+        loop = forever;
         particles.clear();
         startTime = SystemClock.uptimeMillis();
         lastFrame = startTime;
@@ -104,19 +116,20 @@ public class SeasonView extends View {
         float dt = Math.min(0.05f, (now - lastFrame) / 1000f);
         lastFrame = now;
         long elapsed = now - startTime;
-        if (elapsed > DURATION_MS) {
+        if (!loop && elapsed > DURATION_MS) {
             stop();
             return;
         }
 
         float w = getWidth(), h = getHeight();
         // Aparece y desaparece suavemente
-        float fade = Math.min(1f, Math.min(elapsed / 1500f, (DURATION_MS - elapsed) / 2500f));
+        float fade = loop ? Math.min(1f, elapsed / 1500f)
+                : Math.min(1f, Math.min(elapsed / 1500f, (DURATION_MS - elapsed) / 2500f));
 
         if (season == SUMMER) drawSunRays(c, w, h, elapsed, fade);
 
         // Nuevas partículas
-        if (elapsed < EMIT_MS) {
+        if (loop || elapsed < EMIT_MS) {
             emitAcc += dt * ratePerSecond();
             while (emitAcc >= 1f) {
                 emitAcc -= 1f;
@@ -290,7 +303,7 @@ public class SeasonView extends View {
         paint.setStyle(Paint.Style.FILL);
         float len = (float) Math.hypot(w, h);
         // Ángulos entre 90° (hacia abajo) y 180° (hacia la izquierda), girando despacio
-        float base = 100f + (elapsed / 1000f) * 1.0f;
+        float base = 100f + (loop ? 12f * (float) Math.sin(elapsed / 20000.0) + 12f : (elapsed / 1000f) * 1.0f);
         for (int k = 0; k < 7; k++) {
             float angle = base + k * 9f + (float) Math.sin(elapsed / 2000.0 + k) * 2f;
             float spread = 2.2f + (k % 3) * 1.1f;

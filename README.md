@@ -25,11 +25,17 @@ una pantalla con **la hora, la fecha, el tiempo y tus fotos**, al estilo CarPlay
 |---|---|
 | ← deslizar a la izquierda | Pantalla siguiente: Inicio → Reloj → Foto → Tiempo |
 | → deslizar a la derecha | Pantalla anterior (en Ajustes y Apps: salir) |
-| ↑ deslizar hacia arriba | Foto siguiente |
-| ↓ deslizar hacia abajo | Foto anterior |
+| ↑ deslizar hacia arriba | Foto siguiente (en el reloj: siguiente modelo de reloj) |
+| ↓ deslizar hacia abajo | Foto anterior (en el reloj: modelo anterior) |
 | Botón Atrás | Vuelve al inicio |
 
 Tocar el reloj abre el reloj grande, tocar la foto la pone a pantalla completa y tocar el tiempo enseña todas las ubicaciones.
+
+## Modelos de reloj
+
+Clásico (con el tiempo), Minimalista, Calendario (hoja de taco con día y mes), Retro (fichas que dan la vuelta),
+En palabras ("Son las diez y cuarto") y De temporada (Navidad con árboles y luces, invierno, primavera, verano y otoño,
+con cuenta atrás). Se cambian deslizando arriba/abajo o tocando el reloj, o en Ajustes → Reloj.
 
 ## El tiempo en varias ubicaciones
 
