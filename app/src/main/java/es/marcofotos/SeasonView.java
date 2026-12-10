@@ -93,7 +93,8 @@ public class SeasonView extends View {
     public void stop() {
         running = false;
         particles.clear();
-        setVisibility(GONE);
+        // INVISIBLE (no GONE): así la vista conserva su tamaño y puede volver a arrancar
+        setVisibility(INVISIBLE);
     }
 
     @Override

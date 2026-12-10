@@ -326,6 +326,58 @@
             android:textSize="12sp" />
     </FrameLayout>
 
+    <!-- ───────── El tiempo de todas las ubicaciones ───────── -->
+    <LinearLayout
+        android:id="@+id/weatherFull"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_screen"
+        android:clickable="true"
+        android:orientation="vertical"
+        android:paddingLeft="20dp"
+        android:paddingTop="20dp"
+        android:paddingRight="20dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:tag="medium"
+                android:text="El tiempo"
+                android:textColor="#FFFFFF"
+                android:textSize="26sp" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Toca una ubicación para verla en el inicio"
+                android:textColor="#80FFFFFF"
+                android:textSize="14sp" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_marginTop="14dp"
+            android:layout_weight="1"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/weatherList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="20dp" />
+        </ScrollView>
+    </LinearLayout>
+
     <!-- ───────── Reloj a pantalla completa (se sale con Atrás) ───────── -->
     <FrameLayout
         android:id="@+id/clockFull"
@@ -396,7 +448,7 @@
         android:id="@+id/seasonView"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:visibility="invisible" />
 
     <!-- ───────── Pantalla negra nocturna (tocar para ver el marco un rato) ───────── -->
     <View

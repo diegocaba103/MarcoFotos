@@ -66,6 +66,8 @@ public class PhotoRepository {
     private int index;
     private long lastScan;
     private File lastShown;
+    private final List<File> history = new ArrayList<>();
+    private int historyPos = -1;
 
     public PhotoRepository(Context context) {
         ctx = context.getApplicationContext();
@@ -93,8 +95,35 @@ public class PhotoRepository {
      */
     public synchronized Photo loadNext(int width, int height, boolean dual) {
         for (int attempt = 0; attempt < 5; attempt++) {
-            File f = nextFile();
+            File f;
+            if (historyPos < history.size() - 1) {
+                // Se había vuelto atrás: "siguiente" avanza por el historial
+                f = history.get(++historyPos);
+            } else {
+                f = nextFile();
+                if (f != null) {
+                    history.add(f);
+                    while (history.size() > 50) history.remove(0);
+                    historyPos = history.size() - 1;
+                }
+            }
             if (f == null) return null;
+            Photo p = load(f, width, height);
+            if (p == null) continue;
+            if (dual && p.portrait && width > height) {
+                Photo pair = pairWith(p, width, height);
+                if (pair != null) return pair;
+            }
+            return p;
+        }
+        return null;
+    }
+
+    /** La foto anterior (deslizar hacia abajo), o null si no hay más historial. */
+    public synchronized Photo loadPrevious(int width, int height, boolean dual) {
+        while (historyPos > 0) {
+            File f = history.get(--historyPos);
+            if (!f.exists()) continue;
             Photo p = load(f, width, height);
             if (p == null) continue;
             if (dual && p.portrait && width > height) {

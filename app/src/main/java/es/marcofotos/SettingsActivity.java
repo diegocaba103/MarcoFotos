@@ -1,23 +1,30 @@
 package es.marcofotos;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.List;
 import java.util.Locale;
 
 /** Ajustes del marco, pensados para tocar con el dedo: cada fila cambia de valor al pulsarla. */
 public class SettingsActivity extends Activity {
 
     private FrameSettings settings;
+    private WeatherRepository weather;
+    private LinearLayout placesBox;
+    private Swipe swipe;
     private LinearLayout list;
     private TextView addressView;
 
@@ -25,6 +32,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         settings = new FrameSettings(this);
+        weather = new WeatherRepository(this);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setBackgroundResource(R.drawable.bg_screen);
@@ -65,8 +73,23 @@ public class SettingsActivity extends Activity {
                 new String[]{"Fundido", "Deslizar", "Zoom", "Al azar"});
         choice("Zoom lento sobre la foto", FrameSettings.KEN_BURNS, new int[]{1, 0}, new String[]{"Sí", "No"});
 
-        choice("Animación de temporada (cada 15 min)", FrameSettings.SEASON_FX, new int[]{1, 0}, new String[]{"Sí", "No"});
-        note("Nieve en invierno y Navidad, pétalos en primavera, rayos de sol en verano y hojas en otoño.");
+        choice("Animación de temporada", FrameSettings.SEASON_FX, new int[]{1, 0}, new String[]{"Sí", "No"});
+        note("Sale en punto, y cuarto, y media y menos cuarto: nieve en invierno y Navidad, pétalos en primavera, "
+                + "rayos de sol en verano y hojas en otoño.");
+        action("Ver la animación ahora", () -> {
+            settings.set(FrameSettings.SEASON_DEMO, 1);
+            finish();
+        });
+
+        section("El tiempo");
+        choice("Cambiar de ubicación cada", FrameSettings.WEATHER_ROTATE, new int[]{5, 15, 0},
+                new String[]{"5 minutos", "15 minutos", "No cambiar"});
+        note("Toca una ubicación para quitarla. La primera siempre es la de la tablet.");
+        placesBox = new LinearLayout(this);
+        placesBox.setOrientation(LinearLayout.VERTICAL);
+        list.addView(placesBox);
+        refreshPlaces();
+        action("+  Añadir ubicación", this::askNewPlace);
 
         section("Pantalla completa (al tocar la foto)");
         choice("Ajuste de la foto", FrameSettings.FULL_CROP, new int[]{0, 1},
@@ -87,6 +110,12 @@ public class SettingsActivity extends Activity {
         choice("Recibir fotos por wifi", FrameSettings.WIFI_UPLOAD, new int[]{1, 0}, new String[]{"Sí", "No"});
         addressView = note("");
         updateAddress();
+
+        section("Gestos");
+        note("←  Deslizar hacia la izquierda: pantalla siguiente (Inicio → Reloj → Foto → Tiempo)\n"
+                + "→  Deslizar hacia la derecha: pantalla anterior (en Ajustes y Apps, salir)\n"
+                + "↑  Deslizar hacia arriba: foto siguiente\n"
+                + "↓  Deslizar hacia abajo: foto anterior");
 
         section("Sistema");
         button("Ajustes de Android", new Intent(android.provider.Settings.ACTION_SETTINGS));
@@ -122,6 +151,91 @@ public class SettingsActivity extends Activity {
     }
 
     // ───────────────────────── Piezas de la pantalla ─────────────────────────
+
+    // ───────────────────────── Ubicaciones del tiempo ─────────────────────────
+
+    private void refreshPlaces() {
+        placesBox.removeAllViews();
+        for (final WeatherRepository.Place p : weather.places()) {
+            LinearLayout row = row();
+            TextView name = text(p.name, 18, 0xFFFFFFFF, false);
+            row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            row.addView(text(p.device ? "Ubicación de la tablet" : "Quitar", 15, p.device ? 0x99FFFFFF : 0xFFFF8A80, false));
+            if (!p.device) {
+                row.setOnClickListener(v -> new AlertDialog.Builder(this)
+                        .setTitle("¿Quitar " + p.name + "?")
+                        .setPositiveButton("Quitar", (d, w) -> {
+                            weather.removePlace(p.key);
+                            refreshPlaces();
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show());
+            }
+            Fonts.apply(row);
+            placesBox.addView(row, rowParams());
+        }
+    }
+
+    private void askNewPlace() {
+        final EditText input = new EditText(this);
+        input.setHint("Pueblo o ciudad");
+        input.setSingleLine(true);
+        new AlertDialog.Builder(this)
+                .setTitle("Añadir ubicación")
+                .setView(input)
+                .setPositiveButton("Buscar", (d, w) -> searchPlace(input.getText().toString()))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void searchPlace(final String query) {
+        if (query.trim().isEmpty()) return;
+        Toast.makeText(this, "Buscando…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final List<WeatherRepository.Place> found = WeatherRepository.search(query);
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                if (found.isEmpty()) {
+                    Toast.makeText(this, WeatherRepository.isOnline(this)
+                            ? "No se ha encontrado \"" + query + "\"" : "Hace falta conexión a internet", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                String[] labels = new String[found.size()];
+                for (int i = 0; i < labels.length; i++) labels[i] = found.get(i).label;
+                new AlertDialog.Builder(this)
+                        .setTitle("Elige la ubicación")
+                        .setItems(labels, (d, which) -> {
+                            weather.addPlace(found.get(which));
+                            refreshPlaces();
+                        })
+                        .setNegativeButton("Cancelar", null)
+                        .show();
+            });
+        }).start();
+    }
+
+    private void action(String label, final Runnable r) {
+        LinearLayout row = row();
+        row.addView(text(label, 18, 0xFF7FC0FF, true));
+        row.setOnClickListener(v -> r.run());
+        list.addView(row, rowParams());
+    }
+
+    // ───────────────────────── Gestos ─────────────────────────
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent e) {
+        if (swipe == null) swipe = new Swipe(getResources().getDisplayMetrics());
+        if (swipe.onTouch(e) == Swipe.RIGHT) { // → atrás
+            MotionEvent c = Swipe.cancelOf(e);
+            super.dispatchTouchEvent(c);
+            c.recycle();
+            finish();
+            overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right);
+            return true;
+        }
+        return super.dispatchTouchEvent(e);
+    }
 
     private void section(String name) {
         TextView t = text(name.toUpperCase(new Locale("es", "ES")), 14, 0x99FFFFFF, true);

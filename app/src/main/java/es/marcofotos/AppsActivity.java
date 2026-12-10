@@ -32,6 +32,21 @@ public class AppsActivity extends Activity {
     }
 
     private GridView grid;
+    private Swipe swipe;
+
+    @Override
+    public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+        if (swipe == null) swipe = new Swipe(getResources().getDisplayMetrics());
+        if (swipe.onTouch(e) == Swipe.RIGHT) { // → atrás
+            android.view.MotionEvent c = Swipe.cancelOf(e);
+            super.dispatchTouchEvent(c);
+            c.recycle();
+            finish();
+            overridePendingTransition(android.R.anim.slide_in_left, android.R.anim.slide_out_right);
+            return true;
+        }
+        return super.dispatchTouchEvent(e);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

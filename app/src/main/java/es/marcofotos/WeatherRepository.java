@@ -65,13 +65,37 @@ public class WeatherRepository {
         public long fetchedAt;
     }
 
+    /** Una ubicación del tiempo: la de la tablet (device) o una elegida en Ajustes. */
+    public static class Place {
+        public final String key;
+        public final String name;
+        /** Texto para elegir en la búsqueda: "Santander, Cantabria, España". */
+        public final String label;
+        public final double lat, lon;
+        public final boolean device;
+
+        Place(String name, String label, double lat, double lon, boolean device) {
+            this.name = name;
+            this.label = label;
+            this.lat = lat;
+            this.lon = lon;
+            this.device = device;
+            this.key = device ? "" : String.format(Locale.US, "%.3f,%.3f", lat, lon);
+        }
+    }
+
     private static final Locale ES = new Locale("es", "ES");
     private static final long HOUR = 3_600_000L;
+    /** Ubicaciones que vienen puestas la primera vez (se pueden quitar en Ajustes). */
+    private static final String DEFAULT_PLACES = "["
+            + "{\"name\":\"Santander\",\"lat\":43.46589,\"lon\":-3.80493},"
+            + "{\"name\":\"Pasarón de la Vera\",\"lat\":40.05175,\"lon\":-5.82123},"
+            + "{\"name\":\"Villamuñío\",\"lat\":42.47558,\"lon\":-5.19363}]";
 
     private final Context ctx;
     private final SharedPreferences prefs;
-    private String cachedRaw;
-    private JSONObject cachedJson;
+    private final java.util.Map<String, String> cachedRaw = new java.util.HashMap<>();
+    private final java.util.Map<String, JSONObject> cachedJson = new java.util.HashMap<>();
 
     public WeatherRepository(Context context) {
         ctx = context.getApplicationContext();
@@ -82,11 +106,134 @@ public class WeatherRepository {
         return System.currentTimeMillis() - prefs.getLong("fetchedAt", 0) > maxAgeMs;
     }
 
+    // ───────────────────────── Ubicaciones ─────────────────────────
+
+    /** Todas las ubicaciones: primero la de la tablet y después las elegidas, en orden. */
+    public List<Place> places() {
+        List<Place> out = new ArrayList<>();
+        String city = prefs.getString("city", null);
+        double[] ll = savedLatLon();
+        out.add(new Place(city != null ? city : "Mi ubicación", "Ubicación de la tablet",
+                ll != null ? ll[0] : 0, ll != null ? ll[1] : 0, true));
+        out.addAll(savedPlaces());
+        return out;
+    }
+
+    /** Solo las ubicaciones elegidas en Ajustes. */
+    public synchronized List<Place> savedPlaces() {
+        List<Place> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(prefs.getString("places", DEFAULT_PLACES));
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                out.add(new Place(o.getString("name"), o.optString("label", o.getString("name")),
+                        o.getDouble("lat"), o.getDouble("lon"), false));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private synchronized void savePlaces(List<Place> list) {
+        JSONArray a = new JSONArray();
+        try {
+            for (Place p : list) {
+                JSONObject o = new JSONObject();
+                o.put("name", p.name);
+                o.put("label", p.label);
+                o.put("lat", p.lat);
+                o.put("lon", p.lon);
+                a.put(o);
+            }
+        } catch (Exception ignored) {
+        }
+        prefs.edit().putString("places", a.toString()).apply();
+    }
+
+    public synchronized void addPlace(Place p) {
+        List<Place> list = savedPlaces();
+        for (Place q : list) if (q.key.equals(p.key)) return;
+        list.add(p);
+        savePlaces(list);
+    }
+
+    public synchronized void removePlace(String key) {
+        List<Place> list = savedPlaces();
+        for (int i = list.size() - 1; i >= 0; i--) if (list.get(i).key.equals(key)) list.remove(i);
+        savePlaces(list);
+        prefs.edit().remove("json_" + key).remove("fetchedAt_" + key).apply();
+    }
+
+    /** Busca pueblos o ciudades por nombre (necesita internet). Bloqueante. */
+    public static List<Place> search(String query) {
+        List<Place> out = new ArrayList<>();
+        String q;
+        try {
+            q = java.net.URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20");
+        } catch (Exception e) {
+            return out;
+        }
+        String path = "geocoding-api.open-meteo.com/v1/search?count=10&language=es&format=json&name=" + q;
+        String json = httpGet("https://" + path);
+        if (json == null) json = httpGet("http://" + path);
+        if (json == null) return out;
+        try {
+            JSONArray a = new JSONObject(json).optJSONArray("results");
+            if (a == null) return out;
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                String name = o.getString("name");
+                StringBuilder label = new StringBuilder(name);
+                for (String k : new String[]{"admin2", "admin1", "country"}) {
+                    String v = o.optString(k, "")
+                            .replace("Comunidad Autónoma de ", "").replace("Provincia de ", "");
+                    if (!v.isEmpty() && label.indexOf(v) < 0) label.append(", ").append(v);
+                }
+                out.add(new Place(name, label.toString(), o.getDouble("latitude"), o.getDouble("longitude"), false));
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
     // ───────────────────────── Actualización (segundo plano) ─────────────────────────
 
-    /** Descarga el tiempo para la ubicación actual. Bloqueante: llamar fuera del hilo principal. */
+    /** Descarga el tiempo de todas las ubicaciones. Bloqueante: llamar fuera del hilo principal. */
     public void update() {
         if (!isOnline(ctx)) return;
+        if (isStale(10 * 60_000L)) updateDevice();
+        for (Place p : savedPlaces()) {
+            if (System.currentTimeMillis() - prefs.getLong("fetchedAt_" + p.key, 0) < 10 * 60_000L) continue;
+            String json = fetchForecast(p.lat, p.lon);
+            if (json != null) {
+                prefs.edit().putString("json_" + p.key, json)
+                        .putLong("fetchedAt_" + p.key, System.currentTimeMillis()).apply();
+            }
+        }
+    }
+
+    /** Descarga la previsión de un punto; null si falla. */
+    private static String fetchForecast(double lat, double lon) {
+        String query = "api.open-meteo.com/v1/forecast"
+                + "?latitude=" + String.format(Locale.US, "%.3f", lat)
+                + "&longitude=" + String.format(Locale.US, "%.3f", lon)
+                + "&current=temperature_2m,weather_code,is_day"
+                + "&hourly=temperature_2m,weather_code,precipitation_probability"
+                + "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
+                + "&timezone=auto&forecast_days=3";
+        // Android 5/6 no confía en algunos certificados modernos: si HTTPS falla, se usa HTTP.
+        String json = httpGet("https://" + query);
+        if (json == null) json = httpGet("http://" + query);
+        if (json == null) return null;
+        try {
+            return new JSONObject(json).has("hourly") ? json : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Tiempo de la ubicación de la tablet. */
+    private void updateDevice() {
 
         double[] ll = null;
         String city = null;
@@ -122,24 +269,8 @@ public class WeatherRepository {
         }
         if (city == null) city = "Mi ubicación";
 
-        String query = "api.open-meteo.com/v1/forecast"
-                + "?latitude=" + String.format(Locale.US, "%.3f", ll[0])
-                + "&longitude=" + String.format(Locale.US, "%.3f", ll[1])
-                + "&current=temperature_2m,weather_code,is_day"
-                + "&hourly=temperature_2m,weather_code,precipitation_probability"
-                + "&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset"
-                + "&timezone=auto&forecast_days=3";
-
-        // Android 5/6 no confía en algunos certificados modernos: si HTTPS falla, se usa HTTP.
-        String json = httpGet("https://" + query);
-        if (json == null) json = httpGet("http://" + query);
+        String json = fetchForecast(ll[0], ll[1]);
         if (json == null) return;
-
-        try {
-            if (!new JSONObject(json).has("hourly")) return;
-        } catch (Exception e) {
-            return;
-        }
 
         prefs.edit()
                 .putString("json", json)
@@ -242,20 +373,30 @@ public class WeatherRepository {
 
     // ───────────────────────── Lectura de la caché ─────────────────────────
 
-    /** Lo que hay que pintar ahora mismo, calculado desde la caché (no necesita red). */
+    /** Lo que hay que pintar ahora mismo para la ubicación de la tablet. */
     public Snapshot snapshot(long now) {
+        return snapshot(null, now);
+    }
+
+    /** Lo que hay que pintar ahora mismo, calculado desde la caché (no necesita red). */
+    public Snapshot snapshot(Place place, long now) {
+        boolean device = place == null || place.device;
+        String key = device ? "" : place.key;
         Snapshot s = new Snapshot();
-        s.city = prefs.getString("city", null);
-        s.fetchedAt = prefs.getLong("fetchedAt", 0);
-        String raw = prefs.getString("json", null);
+        s.city = device ? prefs.getString("city", null) : place.name;
+        s.fetchedAt = prefs.getLong(device ? "fetchedAt" : "fetchedAt_" + key, 0);
+        String raw = prefs.getString(device ? "json" : "json_" + key, null);
         if (raw == null) return s;
 
         try {
-            if (!raw.equals(cachedRaw)) {
-                cachedJson = new JSONObject(raw);
-                cachedRaw = raw;
+            JSONObject o;
+            synchronized (cachedJson) {
+                if (!raw.equals(cachedRaw.get(key))) {
+                    cachedJson.put(key, new JSONObject(raw));
+                    cachedRaw.put(key, raw);
+                }
+                o = cachedJson.get(key);
             }
-            JSONObject o = cachedJson;
             SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm", Locale.US);
             SimpleDateFormat dayFmt = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
 

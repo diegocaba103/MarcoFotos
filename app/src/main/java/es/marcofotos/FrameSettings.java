@@ -19,6 +19,9 @@ public final class FrameSettings {
     public static final String NIGHT_END = "nightEnd";
     public static final String WIFI_UPLOAD = "wifiUpload";
     public static final String SEASON_FX = "seasonFx";
+    public static final String WEATHER_ROTATE = "weatherRotate";
+    /** 1 = enseñar la animación de temporada al volver al marco (botón "Ver ahora"). */
+    public static final String SEASON_DEMO = "seasonDemo";
 
     private final SharedPreferences p;
 
@@ -46,6 +49,8 @@ public final class FrameSettings {
             case NIGHT_END: return 7;
             case WIFI_UPLOAD: return 1;
             case SEASON_FX: return 1;
+            case WEATHER_ROTATE: return 5;
+            case SEASON_DEMO: return 0;
             default: return 0;
         }
     }
@@ -58,6 +63,8 @@ public final class FrameSettings {
     public int nightMode() { return get(NIGHT_MODE); }
     public boolean wifiUpload() { return get(WIFI_UPLOAD) == 1; }
     public boolean seasonFx() { return get(SEASON_FX) == 1; }
+    /** Minutos entre cambios de ubicación del tiempo (0 = no cambiar). */
+    public int weatherRotateMinutes() { return get(WEATHER_ROTATE); }
 
     public boolean isNightHour(int hour) {
         int s = get(NIGHT_START), e = get(NIGHT_END);

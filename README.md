@@ -19,6 +19,23 @@ una pantalla con **la hora, la fecha, el tiempo y tus fotos**, al estilo CarPlay
 
 ---
 
+## Gestos
+
+| Gesto | Qué hace |
+|---|---|
+| ← deslizar a la izquierda | Pantalla siguiente: Inicio → Reloj → Foto → Tiempo |
+| → deslizar a la derecha | Pantalla anterior (en Ajustes y Apps: salir) |
+| ↑ deslizar hacia arriba | Foto siguiente |
+| ↓ deslizar hacia abajo | Foto anterior |
+| Botón Atrás | Vuelve al inicio |
+
+Tocar el reloj abre el reloj grande, tocar la foto la pone a pantalla completa y tocar el tiempo enseña todas las ubicaciones.
+
+## El tiempo en varias ubicaciones
+
+La primera ubicación es siempre la de la tablet; el resto se añaden o quitan en **Ajustes → El tiempo**.
+La tarjeta del inicio va pasando de una a otra cada 5 minutos (configurable).
+
 ## 1. Compilar la app (en tu ordenador)
 
 1. Instala **Android Studio** (gratis): https://developer.android.com/studio
