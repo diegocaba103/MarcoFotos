@@ -22,6 +22,11 @@ public final class Fonts {
     public static final String ANTON = "fonts/Anton-Regular.ttf";
     public static final String LORA = "fonts/Lora-Medium.ttf";
     public static final String LORA_ITALIC = "fonts/Lora-Italic.ttf";
+    public static final String INTER_BOLD = "fonts/InterDisplay-Bold.ttf";
+    public static final String POPPINS_BOLD = "fonts/Poppins-Bold.ttf";
+    public static final String MONTSERRAT_LIGHT = "fonts/Montserrat-Light.ttf";
+    public static final String MONO_BOLD = "fonts/AnonymousPro-Bold.ttf";
+    public static final String SERIF_ITALIC = "fonts/CrimsonText-SemiBoldItalic.ttf";
     /** Estas dos las descarga GitHub al compilar; si faltan se usa otra. */
     public static final String CHRISTMAS = "fonts/MountainsofChristmas-Bold.ttf";
     public static final String PACIFICO = "fonts/Pacifico-Regular.ttf";

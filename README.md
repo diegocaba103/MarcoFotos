@@ -33,9 +33,9 @@ Tocar el reloj abre el reloj grande, tocar la foto la pone a pantalla completa y
 
 ## Modelos de reloj
 
-Clásico (con el tiempo), Minimalista, Calendario (hoja de taco con día y mes), Retro (fichas que dan la vuelta),
-En palabras ("Son las diez y cuarto") y De temporada (Navidad con árboles y luces, invierno, primavera, verano y otoño,
-con cuenta atrás). Se cambian deslizando arriba/abajo o tocando el reloj, o en Ajustes → Reloj.
+Pasa página (estilo iPhone), De colores (los colores van cambiando poco a poco), Neón, Despertador LED,
+Clásico con serifa, Terminal (con el tiempo de la tablet) y Navidad y temporada.
+Se cambian deslizando arriba/abajo o tocando el reloj, o en Ajustes → Reloj.
 
 ## El tiempo en varias ubicaciones
 

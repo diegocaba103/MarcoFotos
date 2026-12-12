@@ -1,12 +1,25 @@
 package es.marcofotos;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.style.ForegroundColorSpan;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -15,17 +28,19 @@ import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
+import java.util.Random;
 
 /**
- * Modelos de reloj digital para la pantalla del reloj. Se cambia de modelo deslizando
- * arriba/abajo o tocando la pantalla. El "Clásico" está en el layout; el resto se crean aquí.
+ * Modelos de reloj digital para la pantalla del reloj. Todos tienen la hora en el centro;
+ * cambia el estilo de los números. Se cambia de modelo deslizando arriba/abajo o tocando la pantalla.
  */
 public final class ClockFaces {
     private ClockFaces() {}
 
-    public static final int CLASSIC = 0, MINIMAL = 1, CALENDAR = 2, RETRO = 3, WORDS = 4, SEASON = 5;
-    public static final int COUNT = 6;
-    public static final String[] NAMES = {"Clásico", "Minimalista", "Calendario", "Retro", "En palabras", "De temporada"};
+    public static final int FLIP = 0, COLORS = 1, NEON = 2, LED = 3, SERIF = 4, TERMINAL = 5, SEASON = 6;
+    public static final int COUNT = 7;
+    public static final String[] NAMES = {"Pasa página", "De colores", "Neón", "Despertador LED",
+            "Clásico con serifa", "Terminal", "Navidad y temporada"};
 
     private static final Locale ES = new Locale("es", "ES");
 
@@ -33,19 +48,21 @@ public final class ClockFaces {
         View view();
         /** Se llama al mostrarse y cada minuto. */
         void update(Calendar now);
+        /** Línea con el tiempo de la tablet ("Madrid 8°C"), para los modelos que la enseñan. */
+        void setInfo(String line);
         void onShow();
         void onHide();
     }
 
-    /** Crea el modelo pedido (null para el Clásico, que ya está en el layout). */
     public static Face create(Context c, int style) {
         switch (style) {
-            case MINIMAL: return new Minimal(c);
-            case CALENDAR: return new CalendarFace(c);
-            case RETRO: return new Retro(c);
-            case WORDS: return new Words(c);
+            case COLORS: return new Colors(c);
+            case NEON: return new Neon(c);
+            case LED: return new Led(c);
+            case SERIF: return new Serif(c);
+            case TERMINAL: return new Terminal(c);
             case SEASON: return new Season(c);
-            default: return null;
+            default: return new Flip(c);
         }
     }
 
@@ -99,283 +116,576 @@ public final class ClockFaces {
         return lp;
     }
 
-    // ───────────────────────── 1. Minimalista: solo la hora, muy fina ─────────────────────────
+    // ───────────────────────── 1. Pasa página (estilo iPhone) ─────────────────────────
 
-    static class Minimal implements Face {
-        final FrameLayout root;
-        final TextView time, date;
-
-        Minimal(Context c) {
-            root = new FrameLayout(c);
-            int[] s = screen(c);
-            LinearLayout col = column(c);
-            time = text(c, "", 10, 0xFFFFFFFF, Typeface.create("sans-serif-thin", Typeface.NORMAL));
-            time.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(s[1] * 0.48f, s[0] / 2.7f));
-            date = text(c, "", 20, 0x80FFFFFF, Fonts.get(c, Fonts.LIGHT));
-            date.setLetterSpacing(0.25f);
-            col.addView(time);
-            col.addView(date, wrap((int) dp(c, 8)));
-            root.addView(col, centered());
-        }
-
-        public View view() { return root; }
-
-        public void update(Calendar now) {
-            time.setText(hhmm(now));
-            date.setText(new SimpleDateFormat("EEEE  d  MMMM", ES).format(now.getTime()).toUpperCase(ES));
-        }
-
-        public void onShow() {}
-        public void onHide() {}
-    }
-
-    // ───────────────────────── 2. Calendario: hoja de taco con el día y el mes ─────────────────────────
-
-    static class CalendarFace implements Face {
+    static class Flip implements Face {
         final LinearLayout root;
-        final TextView time, weekday, info, month, day, dayName, year;
+        final FlipCard hours, minutes;
 
-        CalendarFace(Context c) {
+        Flip(Context c) {
             int[] s = screen(c);
             root = new LinearLayout(c);
-            root.setOrientation(LinearLayout.HORIZONTAL);
             root.setGravity(Gravity.CENTER);
-
-            // Izquierda: hora y día de la semana
-            LinearLayout left = column(c);
-            left.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            time = text(c, "", 10, 0xFFFFFFFF, Fonts.get(c, Fonts.MEDIUM));
-            time.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(s[1] * 0.30f, s[0] * 0.48f / 2.9f));
-            weekday = text(c, "", 30, 0xFFFFFFFF, Fonts.get(c, Fonts.LIGHT));
-            info = text(c, "", 16, 0x80FFFFFF, Fonts.get(c, Fonts.REGULAR));
-            left.addView(time);
-            left.addView(weekday, wrap((int) dp(c, 6)));
-            left.addView(info, wrap((int) dp(c, 10)));
-            for (int i = 0; i < left.getChildCount(); i++) ((TextView) left.getChildAt(i)).setGravity(Gravity.START);
-            root.addView(left);
-
-            // Derecha: la hoja del calendario
-            float cardW = Math.min(s[0] * 0.30f, s[1] * 0.62f);
-            FrameLayout holder = new FrameLayout(c);
-            LinearLayout card = column(c);
-            card.setGravity(Gravity.CENTER_HORIZONTAL);
-            GradientDrawable bg = new GradientDrawable();
-            bg.setColor(0xFFFAFAFA);
-            bg.setCornerRadius(dp(c, 26));
-            card.setBackground(bg);
-            card.setClipToOutline(true);
-
-            month = text(c, "", 10, 0xFFFFFFFF, Fonts.get(c, Fonts.MEDIUM));
-            month.setTextSize(TypedValue.COMPLEX_UNIT_PX, cardW * 0.11f);
-            month.setLetterSpacing(0.15f);
-            month.setBackgroundColor(0xFFE5483B);
-            month.setPadding(0, (int) (cardW * 0.08f), 0, (int) (cardW * 0.06f));
-            card.addView(month, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT));
-
-            day = text(c, "", 10, 0xFF1C1C1E, Fonts.get(c, Fonts.LORA));
-            day.setTextSize(TypedValue.COMPLEX_UNIT_PX, cardW * 0.55f);
-            card.addView(day, wrap((int) (cardW * 0.04f)));
-            dayName = text(c, "", 10, 0xFF8E8E93, Fonts.get(c, Fonts.REGULAR));
-            dayName.setTextSize(TypedValue.COMPLEX_UNIT_PX, cardW * 0.085f);
-            card.addView(dayName);
-            year = text(c, "", 10, 0xFFC7C7CC, Fonts.get(c, Fonts.MEDIUM));
-            year.setTextSize(TypedValue.COMPLEX_UNIT_PX, cardW * 0.06f);
-            LinearLayout.LayoutParams ylp = wrap((int) (cardW * 0.02f));
-            ylp.bottomMargin = (int) (cardW * 0.08f);
-            card.addView(year, ylp);
-            holder.addView(card, new FrameLayout.LayoutParams((int) cardW, FrameLayout.LayoutParams.WRAP_CONTENT));
-
-            // Anillas de la hoja
-            for (int k = 0; k < 2; k++) {
-                View ring = new View(c);
-                GradientDrawable r = new GradientDrawable();
-                r.setShape(GradientDrawable.OVAL);
-                r.setColor(0xFF2C2C2E);
-                ring.setBackground(r);
-                int rs = (int) (cardW * 0.07f);
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(rs, rs);
-                lp.leftMargin = (int) (cardW * (k == 0 ? 0.25f : 0.68f));
-                lp.topMargin = (int) (cardW * 0.03f);
-                holder.addView(ring, lp);
-            }
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT);
-            hlp.leftMargin = (int) (s[0] * 0.07f);
-            root.addView(holder, hlp);
+            root.setBackgroundColor(0xFF000000);
+            Typeface tf = Fonts.getOr(c, Fonts.INTER_BOLD, Fonts.MEDIUM);
+            int cardH = (int) (s[1] * 0.86f);
+            int cardW = (int) Math.min(s[0] * 0.45f, cardH * 0.86f);
+            hours = new FlipCard(c, tf);
+            minutes = new FlipCard(c, tf);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW, cardH);
+            lp.rightMargin = (int) (s[0] * 0.012f);
+            root.addView(hours, lp);
+            LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(cardW, cardH);
+            lp2.leftMargin = (int) (s[0] * 0.012f);
+            root.addView(minutes, lp2);
         }
 
         public View view() { return root; }
 
         public void update(Calendar now) {
-            Date d = now.getTime();
-            time.setText(hhmm(now));
-            weekday.setText(cap(new SimpleDateFormat("EEEE", ES).format(d)));
-            info.setText("Semana " + now.get(Calendar.WEEK_OF_YEAR) + "  ·  día " + now.get(Calendar.DAY_OF_YEAR) + " del año");
-            month.setText(new SimpleDateFormat("MMMM", ES).format(d).toUpperCase(ES));
-            day.setText(String.valueOf(now.get(Calendar.DAY_OF_MONTH)));
-            dayName.setText(new SimpleDateFormat("EEEE", ES).format(d));
-            year.setText(String.valueOf(now.get(Calendar.YEAR)));
+            hours.setValue(String.format(Locale.US, "%02d", now.get(Calendar.HOUR_OF_DAY)));
+            minutes.setValue(String.format(Locale.US, "%02d", now.get(Calendar.MINUTE)));
         }
 
+        public void setInfo(String line) {}
         public void onShow() {}
         public void onHide() {}
     }
 
-    // ───────────────────────── 3. Retro: fichas que dan la vuelta ─────────────────────────
+    /** Ficha que cambia doblando la hoja por la mitad, como los relojes de tablillas. */
+    static class FlipCard extends View {
+        private final Paint top = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint bottom = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint shade = new Paint();
+        private final Paint split = new Paint();
+        private final RectF rect = new RectF();
+        private String current = "", previous = "";
+        private float progress = 1f;
+        private ValueAnimator anim;
 
-    static class Retro implements Face {
+        FlipCard(Context c, Typeface tf) {
+            super(c);
+            top.setColor(0xFF232325);
+            bottom.setColor(0xFF1B1B1D);
+            text.setColor(0xFFF2F2F7);
+            text.setTypeface(tf);
+            text.setTextAlign(Paint.Align.CENTER);
+            split.setColor(0xFF000000);
+        }
+
+        void setValue(String v) {
+            if (v.equals(current)) return;
+            boolean animate = !current.isEmpty();
+            previous = current.isEmpty() ? v : current;
+            current = v;
+            if (anim != null) anim.cancel();
+            if (!animate) {
+                progress = 1f;
+                invalidate();
+                return;
+            }
+            anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(750);
+            anim.setInterpolator(new AccelerateDecelerateInterpolator());
+            anim.addUpdateListener(a -> {
+                progress = (float) a.getAnimatedValue();
+                invalidate();
+            });
+            anim.start();
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int ow, int oh) {
+            text.setTextSize(Math.min(h * 0.62f, w / 1.22f));
+            text.setLetterSpacing(-0.04f);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), mid = h / 2f;
+            if (w == 0) return;
+            boolean moving = progress < 1f;
+            half(c, current, true, 1f);                       // arriba: el número nuevo
+            half(c, moving ? previous : current, false, 1f);  // abajo: el viejo hasta que cae la hoja
+            if (moving) {
+                if (progress < 0.5f) half(c, previous, true, 1f - progress * 2f);  // la hoja vieja se dobla
+                else half(c, current, false, (progress - 0.5f) * 2f);             // la nueva cae
+            }
+            float line = Math.max(3f, h * 0.008f);
+            c.drawRect(0, mid - line / 2, w, mid + line / 2, split);
+        }
+
+        private void half(Canvas c, String t, boolean isTop, float scale) {
+            float w = getWidth(), h = getHeight(), mid = h / 2f;
+            c.save();
+            if (isTop) c.clipRect(0, 0, w, mid); else c.clipRect(0, mid, w, h);
+            c.scale(1f, Math.max(0.001f, scale), w / 2f, mid);
+            rect.set(0, 0, w, h);
+            c.drawRoundRect(rect, w * 0.09f, w * 0.09f, isTop ? top : bottom);
+            float baseline = mid - (text.descent() + text.ascent()) / 2f;
+            c.drawText(t, w / 2f, baseline, text);
+            if (scale < 1f) { // sombra mientras gira
+                shade.setColor(Color.argb((int) ((1f - scale) * 110), 0, 0, 0));
+                c.drawRect(0, 0, w, h, shade);
+            }
+            c.restore();
+        }
+    }
+
+    // ───────────────────────── 2. De colores (cambian poco a poco) ─────────────────────────
+
+    static class Colors implements Face {
         final FrameLayout root;
         final TextView[] digits = new TextView[4];
-        final TextView date;
-        final String[] shown = {"", "", "", ""};
+        final TextView colon, date;
+        ValueAnimator anim;
 
-        Retro(Context c) {
-            root = new FrameLayout(c);
+        Colors(Context c) {
             int[] s = screen(c);
-            float tileW = Math.min(s[0] * 0.17f, s[1] * 0.40f * 0.72f);
-            float tileH = tileW * 1.38f;
+            root = new FrameLayout(c);
+            root.setBackgroundColor(0xFF101216);
             LinearLayout col = column(c);
             LinearLayout row = new LinearLayout(c);
-            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setGravity(Gravity.CENTER);
+            Typeface tf = Fonts.get(c, Fonts.POPPINS_BOLD);
+            float size = Math.min(s[1] * 0.46f, s[0] / 3.2f);
             for (int i = 0; i < 4; i++) {
                 if (i == 2) {
-                    TextView colon = text(c, ":", 10, 0xFF5A5A5E, Fonts.get(c, Fonts.ANTON));
-                    colon.setTextSize(TypedValue.COMPLEX_UNIT_PX, tileH * 0.5f);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT);
-                    lp.leftMargin = lp.rightMargin = (int) (tileW * 0.12f);
-                    row.addView(colon, lp);
+                    TextView k = text(c, ":", 10, 0x80FFFFFF, tf);
+                    k.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+                    row.addView(k);
                 }
-                FrameLayout tile = new FrameLayout(c);
-                GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                        new int[]{0xFF3A3A3C, 0xFF1C1C1E});
-                bg.setCornerRadius(tileW * 0.12f);
-                tile.setBackground(bg);
-                TextView d = text(c, "0", 10, 0xFFF2F2F7, Fonts.get(c, Fonts.ANTON));
-                d.setTextSize(TypedValue.COMPLEX_UNIT_PX, tileH * 0.78f);
-                d.setCameraDistance(tileH * 20);
-                tile.addView(d, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT));
-                View line = new View(c); // la raya de las fichas de los relojes de antes
-                line.setBackgroundColor(0xCC000000);
-                tile.addView(line, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
-                        Math.max(2, (int) dp(c, 2)), Gravity.CENTER_VERTICAL));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) tileW, (int) tileH);
-                lp.leftMargin = lp.rightMargin = (int) (tileW * 0.05f);
-                row.addView(tile, lp);
-                digits[i] = d;
+                digits[i] = text(c, "0", 10, 0xFFFFFFFF, tf);
+                digits[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+                row.addView(digits[i]);
             }
+            colon = (TextView) row.getChildAt(2);
             col.addView(row);
-            date = text(c, "", 30, 0xFF8E8E93, Fonts.get(c, Fonts.ANTON));
-            date.setLetterSpacing(0.2f);
-            col.addView(date, wrap((int) (tileH * 0.16f)));
+            date = text(c, "", 22, 0xFF9AA0A6, Fonts.get(c, Fonts.MEDIUM));
+            col.addView(date, wrap((int) dp(c, 6)));
             root.addView(col, centered());
+            setHue(0f);
+        }
+
+        /** Cada número tiene un color distinto y todos van girando por el arcoíris. */
+        void setHue(float base) {
+            for (int i = 0; i < 4; i++) {
+                float hue = (base + i * 70f) % 360f;
+                digits[i].setTextColor(Color.HSVToColor(new float[]{hue, 0.62f, 1f}));
+            }
         }
 
         public View view() { return root; }
 
         public void update(Calendar now) {
             String t = String.format(Locale.US, "%02d%02d", now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE));
-            for (int i = 0; i < 4; i++) {
-                final String v = t.substring(i, i + 1);
-                if (v.equals(shown[i])) continue;
-                final TextView d = digits[i];
-                boolean animate = !shown[i].isEmpty();
-                shown[i] = v;
-                if (!animate) {
-                    d.setText(v);
-                    continue;
-                }
-                // Media vuelta, cambia el número y termina la vuelta
-                d.animate().cancel();
-                d.setRotationX(0f);
-                d.animate().rotationX(90f).setDuration(180).withEndAction(() -> {
-                    d.setText(v);
-                    d.setRotationX(-90f);
-                    d.animate().rotationX(0f).setDuration(180).start();
-                }).start();
-            }
-            date.setText(new SimpleDateFormat("EEE · d MMM · yyyy", ES).format(now.getTime())
-                    .replace(".", "").toUpperCase(ES));
+            for (int i = 0; i < 4; i++) digits[i].setText(t.substring(i, i + 1));
+            date.setText(cap(new SimpleDateFormat("EEEE, d 'de' MMMM", ES).format(now.getTime())));
         }
 
-        public void onShow() {}
-        public void onHide() {}
+        public void setInfo(String line) {}
+
+        public void onShow() {
+            if (anim != null) anim.cancel();
+            anim = ValueAnimator.ofFloat(0f, 360f);
+            anim.setDuration(240_000); // una vuelta completa de colores cada 4 minutos
+            anim.setRepeatCount(ValueAnimator.INFINITE);
+            anim.setInterpolator(new LinearInterpolator());
+            anim.addUpdateListener(a -> setHue((float) a.getAnimatedValue()));
+            anim.start();
+        }
+
+        public void onHide() {
+            if (anim != null) anim.cancel();
+        }
     }
 
-    // ───────────────────────── 4. En palabras: "Son las diez y cuarto" ─────────────────────────
+    // ───────────────────────── 3. Neón ─────────────────────────
 
-    static class Words implements Face {
+    static class Neon implements Face {
         final FrameLayout root;
-        final TextView l1, l2, l3, l4, date;
+        final TextView glow, time, date;
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final Random rnd = new Random();
+        boolean showing;
 
-        Words(Context c) {
-            root = new FrameLayout(c);
+        Neon(Context c) {
             int[] s = screen(c);
+            root = new FrameLayout(c);
+            GradientDrawable bg = new GradientDrawable();
+            bg.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+            bg.setGradientRadius(s[0] * 0.6f);
+            bg.setColors(new int[]{0xFF1A0630, 0xFF07010F});
+            root.setBackground(bg);
+
+            Typeface tf = Fonts.get(c, Fonts.MONTSERRAT_LIGHT);
+            float size = Math.min(s[1] * 0.40f, s[0] / 3.4f);
             LinearLayout col = column(c);
-            l1 = text(c, "", 34, 0xB3FFFFFF, Fonts.get(c, Fonts.LIGHT));
-            l2 = text(c, "", 10, 0xFFFFFFFF, Fonts.get(c, Fonts.LORA_ITALIC));
-            l2.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(s[1] * 0.26f, s[0] * 0.17f));
-            l3 = text(c, "", 42, 0xFFFFC83D, Fonts.get(c, Fonts.LIGHT));
-            l4 = text(c, "", 20, 0x80FFFFFF, Fonts.get(c, Fonts.REGULAR));
-            date = text(c, "", 16, 0x59FFFFFF, Fonts.get(c, Fonts.REGULAR));
-            date.setLetterSpacing(0.15f);
-            col.addView(l1);
-            col.addView(l2, wrap((int) dp(c, 4)));
-            col.addView(l3, wrap((int) dp(c, 2)));
-            col.addView(l4, wrap((int) dp(c, 14)));
-            col.addView(date, wrap((int) dp(c, 36)));
+            FrameLayout stack = new FrameLayout(c);
+            // Dos capas: un halo morado grande y el tubo rosa encima
+            glow = text(c, "", 10, 0xFFFF3FD0, tf);
+            glow.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+            glow.setShadowLayer(size * 0.18f, 0, 0, 0xFFB100FF);
+            glow.setLetterSpacing(0.04f);
+            time = text(c, "", 10, 0xFFFFE6FA, tf);
+            time.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+            time.setShadowLayer(size * 0.07f, 0, 0, 0xFFFF3FD0);
+            time.setLetterSpacing(0.04f);
+            stack.addView(glow);
+            stack.addView(time);
+            col.addView(stack);
+            date = text(c, "", 20, 0xFF22E5FF, Fonts.get(c, Fonts.MONTSERRAT_LIGHT));
+            date.setLetterSpacing(0.3f);
+            date.setShadowLayer(dp(c, 8), 0, 0, 0xFF22E5FF);
+            col.addView(date, wrap((int) dp(c, 18)));
             root.addView(col, centered());
         }
 
         public View view() { return root; }
 
         public void update(Calendar now) {
-            int h = now.get(Calendar.HOUR_OF_DAY), m = now.get(Calendar.MINUTE);
-            String[] w = SpanishTime.words(h, m);
-            l1.setText(w[0]);
-            l2.setText(w[1]);
-            l3.setText(w[2]);
-            l4.setText(w[3]);
-            date.setText(new SimpleDateFormat("EEEE d 'de' MMMM", ES).format(now.getTime()).toUpperCase(ES));
+            String t = hhmm(now);
+            SpannableString sp = new SpannableString(t);
+            sp.setSpan(new ForegroundColorSpan(0xFFD9FBFF), 2, 3, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            time.setText(sp);
+            glow.setText(t);
+            date.setText(new SimpleDateFormat("EEEE d MMMM", ES).format(now.getTime()).toUpperCase(ES));
         }
 
+        public void setInfo(String line) {}
+
+        /** De vez en cuando el tubo de neón parpadea. */
+        private final Runnable flicker = new Runnable() {
+            int step;
+
+            @Override
+            public void run() {
+                if (!showing) return;
+                if (step < 6) {
+                    float a = step % 2 == 0 ? 0.35f + rnd.nextFloat() * 0.3f : 1f;
+                    time.setAlpha(a);
+                    glow.setAlpha(a);
+                    step++;
+                    handler.postDelayed(this, 60 + rnd.nextInt(90));
+                } else {
+                    time.setAlpha(1f);
+                    glow.setAlpha(1f);
+                    step = 0;
+                    handler.postDelayed(this, 15_000 + rnd.nextInt(25_000));
+                }
+            }
+        };
+
+        public void onShow() {
+            showing = true;
+            handler.removeCallbacks(flicker);
+            handler.postDelayed(flicker, 4_000);
+        }
+
+        public void onHide() {
+            showing = false;
+            handler.removeCallbacks(flicker);
+            time.setAlpha(1f);
+            glow.setAlpha(1f);
+        }
+    }
+
+    // ───────────────────────── 4. Despertador LED ─────────────────────────
+
+    static class Led implements Face {
+        final FrameLayout root;
+        final SevenSegmentView segs;
+        final TextView date;
+
+        Led(Context c) {
+            int[] s = screen(c);
+            root = new FrameLayout(c);
+            root.setBackgroundColor(0xFF050505);
+            LinearLayout col = column(c);
+            segs = new SevenSegmentView(c);
+            col.addView(segs, new LinearLayout.LayoutParams((int) (s[0] * 0.86f), (int) (s[1] * 0.56f)));
+            date = text(c, "", 24, 0xFF7A1A15, Fonts.get(c, Fonts.MONO_BOLD));
+            date.setLetterSpacing(0.3f);
+            col.addView(date, wrap((int) dp(c, 18)));
+            root.addView(col, centered());
+        }
+
+        public View view() { return root; }
+
+        public void update(Calendar now) {
+            segs.setTime(String.format(Locale.US, "%02d%02d", now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE)));
+            date.setText(new SimpleDateFormat("EEE d MMM", ES).format(now.getTime()).replace(".", "").toUpperCase(ES));
+        }
+
+        public void setInfo(String line) {}
+        public void onShow() { segs.setBlinking(true); }
+        public void onHide() { segs.setBlinking(false); }
+    }
+
+    /** Números de 7 segmentos con los segmentos apagados en penumbra y brillo rojo. */
+    static class SevenSegmentView extends View {
+        private static final String[] SEGMENTS = {"abcdef", "bc", "abged", "abgcd", "fgbc", "afgcd", "afgedc", "abc", "abcdefg", "abcfgd"};
+        private final Paint on = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint off = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private String time = "0000";
+        private boolean colonOn = true, blinking;
+
+        SevenSegmentView(Context c) {
+            super(c);
+            setLayerType(LAYER_TYPE_SOFTWARE, null); // necesario para el brillo
+            on.setColor(0xFFFF3B30);
+            off.setColor(0xFF2A0806);
+        }
+
+        void setTime(String t) {
+            time = t;
+            invalidate();
+        }
+
+        void setBlinking(boolean b) {
+            blinking = b;
+            removeCallbacks(blink);
+            colonOn = true;
+            if (b) postDelayed(blink, 1000);
+            invalidate();
+        }
+
+        private final Runnable blink = new Runnable() {
+            @Override
+            public void run() {
+                if (!blinking) return;
+                colonOn = !colonOn;
+                invalidate();
+                postDelayed(this, 1000);
+            }
+        };
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w == 0) return;
+            float dh = h * 0.92f;
+            float dw = Math.min(dh * 0.55f, w / 5.2f);
+            dh = Math.min(dh, dw / 0.55f);
+            float gap = dw * 0.38f, colonW = dw * 0.7f;
+            float total = 4 * dw + 2 * gap + colonW + 2 * gap * 0.3f;
+            float x = (w - total) / 2f, y = (h - dh) / 2f;
+            on.setShadowLayer(dw * 0.12f, 0, 0, 0xCCFF3B30);
+            float[] xs = {x, x + dw + gap, x + 2 * dw + gap + colonW + gap * 0.6f, x + 3 * dw + 2 * gap + colonW + gap * 0.6f};
+            for (int i = 0; i < 4; i++) digit(c, time.charAt(i) - '0', xs[i], y, dw, dh);
+            float cx = x + 2 * dw + gap + gap * 0.3f + colonW / 2f, r = dw * 0.09f;
+            Paint p = colonOn ? on : off;
+            c.drawCircle(cx, y + dh * 0.3f, r, p);
+            c.drawCircle(cx, y + dh * 0.7f, r, p);
+        }
+
+        private void digit(Canvas c, int d, float x, float y, float w, float h) {
+            String lit = SEGMENTS[Math.max(0, Math.min(9, d))];
+            float t = w * 0.17f, m = y + h / 2f;
+            seg(c, lit.indexOf('a') >= 0, x, y, x + w, y, t);
+            seg(c, lit.indexOf('b') >= 0, x + w, y, x + w, m, t);
+            seg(c, lit.indexOf('c') >= 0, x + w, m, x + w, y + h, t);
+            seg(c, lit.indexOf('d') >= 0, x, y + h, x + w, y + h, t);
+            seg(c, lit.indexOf('e') >= 0, x, m, x, y + h, t);
+            seg(c, lit.indexOf('f') >= 0, x, y, x, m, t);
+            seg(c, lit.indexOf('g') >= 0, x, m, x + w, m, t);
+        }
+
+        private void seg(Canvas c, boolean lit, float x1, float y1, float x2, float y2, float t) {
+            path.reset();
+            float g = t * 0.12f; // pequeña separación entre segmentos
+            if (y1 == y2) {
+                path.moveTo(x1 + t / 2 + g, y1);
+                path.lineTo(x1 + t + g, y1 - t / 2);
+                path.lineTo(x2 - t - g, y1 - t / 2);
+                path.lineTo(x2 - t / 2 - g, y1);
+                path.lineTo(x2 - t - g, y1 + t / 2);
+                path.lineTo(x1 + t + g, y1 + t / 2);
+            } else {
+                path.moveTo(x1, y1 + t / 2 + g);
+                path.lineTo(x1 + t / 2, y1 + t + g);
+                path.lineTo(x1 + t / 2, y2 - t - g);
+                path.lineTo(x1, y2 - t / 2 - g);
+                path.lineTo(x1 - t / 2, y2 - t - g);
+                path.lineTo(x1 - t / 2, y1 + t + g);
+            }
+            path.close();
+            c.drawPath(path, lit ? on : off);
+        }
+    }
+
+    // ───────────────────────── 5. Clásico con serifa ─────────────────────────
+
+    static class Serif implements Face {
+        final FrameLayout root;
+        final TextView weekday, time, date;
+
+        Serif(Context c) {
+            int[] s = screen(c);
+            root = new FrameLayout(c);
+            root.setBackgroundColor(0xFF17110D);
+            LinearLayout col = column(c);
+            weekday = text(c, "", 18, 0xFFC9A46A, Fonts.get(c, Fonts.SERIF_ITALIC));
+            weekday.setLetterSpacing(0.45f);
+            time = text(c, "", 10, 0xFFF3E9D8, Fonts.get(c, Fonts.SERIF_ITALIC));
+            time.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(s[1] * 0.46f, s[0] / 3.1f));
+            date = text(c, "", 18, 0xFFC9A46A, Fonts.get(c, Fonts.SERIF_ITALIC));
+            date.setLetterSpacing(0.35f);
+            col.addView(weekday);
+            col.addView(rule(c), ruleParams(c));
+            col.addView(time, wrap((int) dp(c, 4)));
+            col.addView(rule(c), ruleParams(c));
+            col.addView(date);
+            root.addView(col, centered());
+        }
+
+        static View rule(Context c) {
+            View v = new View(c);
+            v.setBackgroundColor(0xFFC9A46A);
+            return v;
+        }
+
+        static LinearLayout.LayoutParams ruleParams(Context c) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams((int) dp(c, 90), Math.max(1, (int) dp(c, 1.5f)));
+            lp.topMargin = lp.bottomMargin = (int) dp(c, 16);
+            return lp;
+        }
+
+        public View view() { return root; }
+
+        public void update(Calendar now) {
+            Date d = now.getTime();
+            weekday.setText(new SimpleDateFormat("EEEE", ES).format(d).toUpperCase(ES));
+            time.setText(hhmm(now));
+            date.setText(new SimpleDateFormat("d 'de' MMMM", ES).format(d).toUpperCase(ES));
+        }
+
+        public void setInfo(String line) {}
         public void onShow() {}
         public void onHide() {}
     }
 
-    /** La hora dicha como en España. */
-    static final class SpanishTime {
-        static final String[] HOURS = {"doce", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete",
-                "ocho", "nueve", "diez", "once", "doce"};
-        static final String[] NUM = {"", "uno", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve",
-                "diez", "once", "doce", "trece", "catorce", "cuarto", "dieciséis", "diecisiete", "dieciocho",
-                "diecinueve", "veinte", "veintiuno", "veintidós", "veintitrés", "veinticuatro", "veinticinco",
-                "veintiséis", "veintisiete", "veintiocho", "veintinueve", "media"};
+    // ───────────────────────── 6. Terminal ─────────────────────────
 
-        /** [encabezado, hora, minutos, parte del día] */
-        static String[] words(int h24, int m) {
-            int hourRef = m > 30 ? (h24 + 1) % 24 : h24;
-            int h12 = hourRef % 12;
-            String hour = HOURS[h12 == 0 ? 12 : h12];
-            String head = h12 == 1 ? "Es la" : "Son las";
-            String mins;
-            if (m == 0) mins = "en punto";
-            else if (m <= 30) mins = "y " + NUM[m];
-            else mins = "menos " + NUM[60 - m];
-            String part;
-            if (hourRef == 0 && m <= 30 && h24 == 0) part = "de la noche";
-            else if (hourRef >= 1 && hourRef < 6) part = "de la madrugada";
-            else if (hourRef >= 6 && hourRef < 12) part = "de la mañana";
-            else if (hourRef == 12) part = "del mediodía";
-            else if (hourRef > 12 && hourRef < 21) part = "de la tarde";
-            else part = "de la noche";
-            return new String[]{head, hour, mins, part};
+    static class Terminal implements Face {
+        final FrameLayout root;
+        final TextView prompt, time, info;
+        final View cursor;
+        final Handler handler = new Handler(Looper.getMainLooper());
+        String shown = "", target = "", infoLine = "";
+        boolean showing;
+
+        Terminal(Context c) {
+            int[] s = screen(c);
+            root = new FrameLayout(c);
+            root.setBackgroundColor(0xFF020A04);
+            Typeface mono = Fonts.get(c, Fonts.MONO_BOLD);
+            float size = Math.min(s[1] * 0.40f, s[0] / 3.9f);
+
+            LinearLayout col = column(c);
+            col.setGravity(Gravity.START);
+            prompt = text(c, "marco@tablet:~$ hora", 24, 0xFF1F9C3F, mono);
+            prompt.setGravity(Gravity.START);
+            col.addView(prompt);
+            LinearLayout row = new LinearLayout(c);
+            row.setGravity(Gravity.BOTTOM);
+            time = text(c, "", 10, 0xFF39FF6A, mono);
+            time.setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
+            time.setShadowLayer(size * 0.06f, 0, 0, 0x9939FF6A);
+            row.addView(time);
+            cursor = new View(c);
+            cursor.setBackgroundColor(0xFF39FF6A);
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams((int) (size * 0.45f), (int) (size * 0.09f));
+            clp.leftMargin = (int) (size * 0.08f);
+            clp.bottomMargin = (int) (size * 0.12f);
+            row.addView(cursor, clp);
+            col.addView(row, wrap((int) dp(c, 10)));
+            info = text(c, "", 24, 0xFF1F9C3F, mono);
+            info.setGravity(Gravity.START);
+            col.addView(info, wrap((int) dp(c, 14)));
+            root.addView(col, centered());
+
+            // Líneas de pantalla antigua
+            root.addView(new Scanlines(c), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+
+        public View view() { return root; }
+
+        public void update(Calendar now) {
+            target = hhmm(now);
+            String day = new SimpleDateFormat("EEE dd/MM/yyyy", ES).format(now.getTime()).replace(".", "");
+            info.setText(day + (infoLine.isEmpty() ? "" : "  ·  " + infoLine));
+            if (shown.isEmpty() || !showing) {
+                shown = target;
+                time.setText(shown);
+            } else if (!shown.equals(target)) {
+                shown = "";
+                handler.removeCallbacks(typer);
+                handler.post(typer); // se escribe la hora nueva letra a letra
+            }
+        }
+
+        public void setInfo(String line) {
+            infoLine = line == null ? "" : line;
+        }
+
+        private final Runnable typer = new Runnable() {
+            @Override
+            public void run() {
+                if (shown.length() < target.length()) {
+                    shown = target.substring(0, shown.length() + 1);
+                    time.setText(shown);
+                    handler.postDelayed(this, 110);
+                }
+            }
+        };
+
+        private final Runnable blink = new Runnable() {
+            @Override
+            public void run() {
+                if (!showing) return;
+                cursor.setVisibility(cursor.getVisibility() == View.VISIBLE ? View.INVISIBLE : View.VISIBLE);
+                handler.postDelayed(this, 530);
+            }
+        };
+
+        public void onShow() {
+            showing = true;
+            handler.removeCallbacks(blink);
+            handler.post(blink);
+        }
+
+        public void onHide() {
+            showing = false;
+            handler.removeCallbacksAndMessages(null);
+            cursor.setVisibility(View.VISIBLE);
+            if (!target.isEmpty()) {
+                shown = target;
+                time.setText(shown);
+            }
         }
     }
 
-    // ───────────────────────── 5. De temporada ─────────────────────────
+    /** Rayas horizontales como en las pantallas de tubo. */
+    static class Scanlines extends View {
+        private final Paint p = new Paint();
+
+        Scanlines(Context c) {
+            super(c);
+            p.setColor(0x59000000);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float step = Math.max(3f, getResources().getDisplayMetrics().density * 3f);
+            for (float y = 0; y < getHeight(); y += step) c.drawRect(0, y + step * 0.66f, getWidth(), y + step, p);
+        }
+    }
+
+    // ───────────────────────── 7. De temporada (Navidad, invierno, primavera, verano, otoño) ─────────────────────────
 
     static class Season implements Face {
         final FrameLayout root;
@@ -429,6 +739,8 @@ public final class ClockFaces {
             message.setText(message(theme, now));
             date.setText(cap(new SimpleDateFormat("EEEE, d 'de' MMMM", ES).format(now.getTime())));
         }
+
+        public void setInfo(String line) {}
 
         public void onShow() {
             decor.setAnimating(true);

@@ -81,6 +81,8 @@ public class MainActivity extends Activity {
     private FrameLayout clockFaceHost;
     private TextView clockFaceLabel;
     private ClockFaces.Face clockFace;
+    /** "Madrid 8°C": el tiempo de la tablet para los relojes que lo enseñan. */
+    private String clockInfo = "";
     // Pantalla del tiempo de todas las ubicaciones
     private View weatherFull;
     private LinearLayout weatherList;
@@ -584,6 +586,8 @@ public class MainActivity extends Activity {
     /** Reloj a pantalla completa: siempre el tiempo de donde está la tablet. */
     private void renderClockWeather(WeatherRepository.Snapshot d) {
         String city = d.city != null ? d.city : "Mi ubicación";
+        clockInfo = d.valid ? city + " " + deg(d.temp) + "C" : "";
+        if (clockFace != null) clockFace.setInfo(clockInfo);
         bigHourly.removeAllViews();
         if (!d.valid) {
             bigNowIcon.setIcon(WeatherIconView.CLOUDY, true);
@@ -963,6 +967,7 @@ public class MainActivity extends Activity {
         } else {
             clockFaceHost.addView(clockFace.view(), new FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            clockFace.setInfo(clockInfo);
             clockFace.update(Calendar.getInstance());
             clockFullContent.setVisibility(View.GONE);
             clockFaceHost.setVisibility(View.VISIBLE);
